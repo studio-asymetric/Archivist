@@ -1,0 +1,99 @@
+package app.archivist
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
+import kotlinx.coroutines.flow.MutableStateFlow
+
+enum class Status { PLANNED, ENCODING, REVIEW, REJECTED, SKIPPED, REPLACING, DONE, RESTORED }
+
+data class Item(
+    val id: Long = 0,
+    val uri: Uri,
+    val name: String,
+    val size: Long,
+    val modified: Long,
+    val durationMs: Long,
+    val width: Int,
+    val height: Int,
+    val fps: Float,
+    val status: Status = Status.PLANNED,
+    val output: String? = null,
+    val outputSize: Long = 0,
+    val note: String? = null,
+    val backup: Uri? = null,
+    val originalHash: String? = null,
+    val newHash: String? = null,
+    val replacedAt: Long = 0,
+)
+
+/** One row per video the app has ever picked up. It is also the journal for safe replacement. */
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "archivist.db", null, 1) {
+    /** Bumped on every change so screens can reload. */
+    val changes = MutableStateFlow(0)
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, uri TEXT UNIQUE NOT NULL,
+            name TEXT, size INTEGER, modified INTEGER, duration INTEGER, width INTEGER, height INTEGER,
+            fps REAL, status TEXT, output TEXT, output_size INTEGER, note TEXT, backup TEXT,
+            original_hash TEXT, new_hash TEXT, replaced_at INTEGER)""",
+        )
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    /** Adds a video once. Videos already known (done, refused, skipped) are not added again. */
+    fun addIfNew(item: Item) {
+        writableDatabase.insertWithOnConflict("items", null, values(item), SQLiteDatabase.CONFLICT_IGNORE)
+        changes.value++
+    }
+
+    fun save(item: Item) {
+        writableDatabase.update("items", values(item), "id = ?", arrayOf(item.id.toString()))
+        changes.value++
+    }
+
+    fun delete(item: Item) {
+        writableDatabase.delete("items", "id = ?", arrayOf(item.id.toString()))
+        changes.value++
+    }
+
+    fun get(vararg status: Status): List<Item> {
+        val marks = status.joinToString(",") { "?" }
+        return readableDatabase.query(
+            "items", null, "status IN ($marks)", status.map { it.name }.toTypedArray(), null, null, "id",
+        ).use { c -> buildList { while (c.moveToNext()) add(read(c)) } }
+    }
+
+    private fun values(i: Item) = ContentValues().apply {
+        put("uri", i.uri.toString()); put("name", i.name); put("size", i.size); put("modified", i.modified)
+        put("duration", i.durationMs); put("width", i.width); put("height", i.height); put("fps", i.fps)
+        put("status", i.status.name); put("output", i.output); put("output_size", i.outputSize)
+        put("note", i.note); put("backup", i.backup?.toString()); put("original_hash", i.originalHash)
+        put("new_hash", i.newHash); put("replaced_at", i.replacedAt)
+    }
+
+    private fun read(c: Cursor): Item {
+        fun s(n: String) = c.getString(c.getColumnIndexOrThrow(n))
+        fun l(n: String) = c.getLong(c.getColumnIndexOrThrow(n))
+        return Item(
+            id = l("id"), uri = Uri.parse(s("uri")), name = s("name"), size = l("size"),
+            modified = l("modified"), durationMs = l("duration"), width = l("width").toInt(),
+            height = l("height").toInt(), fps = c.getFloat(c.getColumnIndexOrThrow("fps")),
+            status = Status.valueOf(s("status")), output = s("output"), outputSize = l("output_size"),
+            note = s("note"), backup = s("backup")?.let(Uri::parse), originalHash = s("original_hash"),
+            newHash = s("new_hash"), replacedAt = l("replaced_at"),
+        )
+    }
+
+    companion object {
+        @Volatile private var instance: Store? = null
+        fun get(context: Context) = instance ?: synchronized(this) {
+            instance ?: Store(context.applicationContext).also { instance = it }
+        }
+    }
+}

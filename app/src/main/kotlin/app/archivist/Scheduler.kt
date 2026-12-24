@@ -1,0 +1,101 @@
+package app.archivist
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlin.concurrent.thread
+
+object Scheduler {
+    const val EVENING = "app.archivist.EVENING"
+    const val MORNING = "app.archivist.MORNING"
+    const val APPROVE = "app.archivist.APPROVE"
+    const val DECLINE = "app.archivist.DECLINE"
+    private const val NIGHT_WORK = "night"
+
+    fun broadcast(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
+        context, action.hashCode(), Intent(context, AlarmReceiver::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun alarm(context: Context, action: String, at: LocalDateTime) {
+        context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            broadcast(context, action),
+        )
+    }
+
+    /** The one daily alarm, 30 minutes before the usual plug-in time. */
+    fun scheduleEvening(context: Context) =
+        alarm(context, EVENING, Rules.next(Settings(context).plugInTime.minusMinutes(30), LocalDateTime.now()))
+
+    /** Right away, or at wake-up time if the night is not over. */
+    fun morningReview(context: Context) {
+        val settings = Settings(context)
+        val time = LocalDateTime.now().toLocalTime()
+        val night = if (settings.plugInTime < settings.wakeTime) {
+            time >= settings.plugInTime.minusMinutes(30) && time < settings.wakeTime
+        } else {
+            time >= settings.plugInTime.minusMinutes(30) || time < settings.wakeTime
+        }
+        if (night) alarm(context, MORNING, Rules.next(settings.wakeTime, LocalDateTime.now()))
+        else Notifications.morning(context)
+    }
+
+    /** Android starts the work once the phone is charging and left alone. */
+    fun startNight(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiresCharging(true)
+            .setRequiresDeviceIdle(true)
+            .setRequiresStorageNotLow(true)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            NIGHT_WORK, ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).build(),
+        )
+    }
+
+    fun stopNight(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(NIGHT_WORK)
+    }
+
+    fun evening(context: Context) {
+        Replacer.purge(context)
+        Media.scan(context)
+        val planned = Store.get(context).get(Status.PLANNED, Status.ENCODING)
+        if (planned.isNotEmpty()) {
+            Notifications.evening(context, planned)
+            if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)
+        }
+        scheduleEvening(context)
+    }
+}
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        val app = context.applicationContext
+        thread {
+            try {
+                when (intent.action) {
+                    Scheduler.EVENING -> Scheduler.evening(app)
+                    Scheduler.MORNING -> Notifications.morning(app)
+                    Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
+                    Scheduler.DECLINE -> { Scheduler.stopNight(app); Notifications.cancelEvening(app) }
+                    Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
+                        if (Settings(app).setupDone) Scheduler.scheduleEvening(app)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

@@ -1,0 +1,243 @@
+package app.archivist
+
+import android.content.ContentValues
+import android.media.MediaCodec
+import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.math.sin
+import kotlin.random.Random
+
+private const val FOLDER = "Movies/ArchivistTest/"
+
+/** Runs the whole night on a generated video: find, compress, replace, restore. */
+@RunWith(AndroidJUnit4::class)
+class PipelineTest {
+    @get:Rule val permissions: GrantPermissionRule = GrantPermissionRule.grant(*Media.permissions())
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val store = Store.get(context)
+    private lateinit var video: Uri
+
+    @Before fun setUp() {
+        clean()
+        Encoder.videoMime = "video/avc"
+        Settings(context).folders = setOf(FOLDER)
+        Settings(context).keepOriginalDays = 7
+        video = publish(makeVideo(File(context.cacheDir, "sample.mp4")))
+    }
+
+    @After fun clean() {
+        store.get(*Status.entries.toTypedArray()).forEach { item ->
+            item.backup?.let { context.contentResolver.delete(it, null, null) }
+            store.delete(item)
+        }
+        context.contentResolver.delete(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER),
+        )
+    }
+
+    @Test fun compress_replace_and_restore_keep_everything() = runBlocking {
+        Media.scan(context, since = 0)
+        val planned = store.get(Status.PLANNED).single()
+        val originalHash = Replacer.hash(context, Media.original(context, video))
+        val originalLocation = location(video)
+        assertNotNull("sample has a location", originalLocation)
+
+        val originalDate = tag(video, MediaMetadataRetriever.METADATA_KEY_DATE)
+        Thread.sleep(2000) // so a freshly stamped date could not pass for the old one
+        NightWorker.compressOne(context, store, planned)
+        val review = store.get(Status.REVIEW).singleOrNull()
+        assertNotNull("not offered: ${store.get(Status.SKIPPED).firstOrNull()?.note}", review)
+        assertEquals("nothing replaced without a yes", originalHash, Replacer.hash(context, Media.original(context, video)))
+        assertTrue(review!!.outputSize < review.size * 8 / 10)
+
+        Replacer.replace(context, review)
+        val done = store.get(Status.DONE).single()
+        assertEquals(done.outputSize, Media.stat(context, video)!!.first)
+        assertEquals("location kept", originalLocation, location(video))
+        assertEquals("recording date kept", originalDate, tag(video, MediaMetadataRetriever.METADATA_KEY_DATE))
+        assertEquals("kept original is exact", originalHash, Replacer.hash(context, Media.original(context, done.backup!!)))
+        assertEquals("same name", "sample.mp4", name(video))
+
+        Replacer.restore(context, done)
+        assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
+    }
+
+    @Test fun interrupted_replacement_is_repaired() = runBlocking {
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        val review = store.get(Status.REVIEW).single()
+        val originalHash = Replacer.hash(context, Media.original(context, video))
+        Replacer.replace(context, review)
+        val done = store.get(Status.DONE).single()
+        // Pretend the battery died halfway: a broken file and an unfinished journal entry.
+        context.contentResolver.openOutputStream(video, "rwt")!!.use { it.write(ByteArray(100)) }
+        store.save(done.copy(status = Status.REPLACING))
+
+        Replacer.recover(context)
+
+        assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
+        assertEquals(1, store.get(Status.REVIEW).size)
+    }
+
+    @Test fun a_changed_original_is_never_overwritten() = runBlocking {
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        val review = store.get(Status.REVIEW).single()
+        Replacer.replace(context, review.copy(size = review.size + 1))
+        assertEquals(review.size, Media.stat(context, video)!!.first)
+        assertEquals(1, store.get(Status.SKIPPED).size)
+    }
+
+    /** The real output format, at a size the virtual phone's HEVC encoder can handle. */
+    @Test fun hevc_output_is_offered() = runBlocking {
+        clean()
+        Encoder.videoMime = "video/hevc"
+        video = publish(makeVideo(File(context.cacheDir, "small.mp4"), 512, 288))
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        assertEquals(store.get(Status.SKIPPED).firstOrNull()?.note, 1, store.get(Status.REVIEW).size)
+    }
+
+    private fun name(uri: Uri) = context.contentResolver.query(
+        uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null,
+    )!!.use { it.moveToFirst(); it.getString(0) }
+
+    /** Latitude and longitude as numbers: the two files write the same place with different padding. */
+    private fun location(uri: Uri): List<Double>? = tag(uri, MediaMetadataRetriever.METADATA_KEY_LOCATION)
+        ?.let { text -> Regex("[+-][0-9.]+").findAll(text).map { it.value.toDouble() }.toList() }
+
+    private fun tag(uri: Uri, key: Int): String? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, Media.original(context, uri))
+            retriever.extractMetadata(key)
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun publish(file: File): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        // Wait until the gallery has read its length and size.
+        repeat(50) {
+            val ready = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DURATION), null, null, null)!!
+                .use { it.moveToFirst() && it.getLong(0) > 0 }
+            if (ready) return uri
+            Thread.sleep(200)
+        }
+        error("gallery did not index the sample")
+    }
+
+    /** Four seconds of video with deliberately wasteful bitrate, a tone and a location. */
+    private fun makeVideo(file: File, width: Int = 1280, height: Int = 720): File {
+        val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        muxer.setLocation(48.15f, 17.11f)
+
+        val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_BIT_RATE, 25_000_000)
+            setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        }
+        val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 1).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        }
+        val random = Random(1)
+        val noise = ByteArray(width + 4096) { (random.nextInt(60) + 90).toByte() }
+
+        val video = encode(videoFormat, 120) { codec, index, frame ->
+            val image = codec.getInputImage(index)!!
+            image.planes.forEachIndexed { p, plane ->
+                val w = if (p == 0) width else width / 2
+                val h = if (p == 0) height else height / 2
+                for (y in 0 until h) for (x in 0 until w) {
+                    val value = if (p == 0) noise[(x + y * 7 + frame * 13) % noise.size] else 128.toByte()
+                    plane.buffer.put(y * plane.rowStride + x * plane.pixelStride, value)
+                }
+            }
+            width * height * 3 / 2 to frame * 1_000_000L / 30
+        }
+        val audio = encode(audioFormat, 172) { codec, index, frame ->
+            val buffer = codec.getInputBuffer(index)!!
+            repeat(1024) { buffer.putShort((sin((frame * 1024 + it) * 0.0627) * 8000).toInt().toShort()) }
+            2048 to frame * 1024 * 1_000_000L / 44100
+        }
+
+        val videoTrack = muxer.addTrack(video.first)
+        val audioTrack = muxer.addTrack(audio.first)
+        muxer.start()
+        for ((track, samples) in listOf(videoTrack to video.second, audioTrack to audio.second)) {
+            for ((data, info) in samples) muxer.writeSampleData(track, java.nio.ByteBuffer.wrap(data), info)
+        }
+        muxer.stop()
+        muxer.release()
+        return file
+    }
+
+    private fun encode(
+        format: MediaFormat,
+        frames: Int,
+        fill: (MediaCodec, Int, Int) -> Pair<Int, Long>,
+    ): Pair<MediaFormat, List<Pair<ByteArray, MediaCodec.BufferInfo>>> {
+        val codec = MediaCodec.createEncoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val samples = mutableListOf<Pair<ByteArray, MediaCodec.BufferInfo>>()
+        var outputFormat: MediaFormat? = null
+        var next = 0
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            if (next <= frames) {
+                val input = codec.dequeueInputBuffer(10_000)
+                if (input >= 0) {
+                    if (next < frames) {
+                        val (size, time) = fill(codec, input, next)
+                        codec.queueInputBuffer(input, 0, size, time, 0)
+                    } else {
+                        codec.queueInputBuffer(input, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    }
+                    next++
+                }
+            }
+            val output = codec.dequeueOutputBuffer(info, 10_000)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) outputFormat = codec.outputFormat
+            if (output < 0) continue
+            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                val buffer = codec.getOutputBuffer(output)!!
+                val data = ByteArray(info.size)
+                buffer.position(info.offset)
+                buffer.get(data)
+                val copy = MediaCodec.BufferInfo().apply { set(0, info.size, info.presentationTimeUs, info.flags) }
+                samples += data to copy
+            }
+            codec.releaseOutputBuffer(output, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+        codec.stop()
+        codec.release()
+        return outputFormat!! to samples
+    }
+}

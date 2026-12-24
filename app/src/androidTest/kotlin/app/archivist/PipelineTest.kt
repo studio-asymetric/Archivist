@@ -11,6 +11,9 @@ import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -197,6 +200,49 @@ class PipelineTest {
         Scheduler.stopNight(context)
     }
 
+    @Test fun a_portrait_video_stays_the_right_way_up_in_software() = portrait(software = true)
+
+    @Test fun a_portrait_video_stays_the_right_way_up_on_the_video_chip() = portrait(software = false)
+
+    private fun portrait(software: Boolean) = runBlocking {
+        clean()
+        Settings(context).softwareAtNight = software
+        Settings(context).effort = "fast"
+        Settings(context).crf = 30
+        HardwareEncoder.videoMime = "video/avc"
+        video = publish(makeVideo(File(context.cacheDir, "tall.mp4"), 1280, 720, rotation = 90))
+        Media.scan(context, since = 0)
+        val review = compressed(store.get(Status.PLANNED).single())
+        assertEquals(brightCorner(Media.original(context, video)), brightCorner(Uri.fromFile(File(review.output!!))))
+    }
+
+    /** Size as shown on screen, and which corner is bright. */
+    private fun brightCorner(uri: Uri): String {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val picture = retriever.getFrameAtTime(1_000_000)!!
+            val w = picture.width
+            val h = picture.height
+            val corners = listOf(w / 10 to h / 10, w * 9 / 10 to h / 10, w / 10 to h * 9 / 10, w * 9 / 10 to h * 9 / 10)
+            val bright = corners.map { (x, y) -> android.graphics.Color.green(picture.getPixel(x, y)) > 200 }
+            return "${w}x$h $bright"
+        } finally {
+            retriever.release()
+        }
+    }
+
+    @Test fun pausing_stops_the_work_and_keeps_the_video_paused() = runBlocking {
+        val item = software(1280, 960)
+        Settings(context).effort = "slow"
+        val work = launch(Dispatchers.Default) { NightWorker.compressOne(context, store, item) }
+        while (NightWorker.running.value == null) delay(20)
+        delay(500)
+        store.save(store.byId(item.id)!!.copy(status = Status.PAUSED))
+        work.join()
+        assertEquals(Status.PAUSED, store.byId(item.id)!!.status)
+    }
+
     private fun name(uri: Uri) = context.contentResolver.query(
         uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null,
     )!!.use { it.moveToFirst(); it.getString(0) }
@@ -234,9 +280,10 @@ class PipelineTest {
     }
 
     /** Four seconds of video with deliberately wasteful bitrate, a tone and a location. */
-    private fun makeVideo(file: File, width: Int = 1280, height: Int = 720): File {
+    private fun makeVideo(file: File, width: Int = 1280, height: Int = 720, rotation: Int = 0): File {
         val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         muxer.setLocation(48.15f, 17.11f)
+        muxer.setOrientationHint(rotation)
 
         val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -256,7 +303,9 @@ class PipelineTest {
                 val w = if (p == 0) width else width / 2
                 val h = if (p == 0) height else height / 2
                 for (y in 0 until h) for (x in 0 until w) {
-                    val value = if (p == 0) noise[(x + y * 7 + frame * 13) % noise.size] else 128.toByte()
+                    // Turned samples get a bright corner, to see which way up the result is.
+                    val corner = rotation != 0 && x < w / 3 && y < h / 3
+                    val value = if (p != 0) 128.toByte() else if (corner) 235.toByte() else noise[(x + y * 7 + frame * 13) % noise.size]
                     plane.buffer.put(y * plane.rowStride + x * plane.pixelStride, value)
                 }
             }

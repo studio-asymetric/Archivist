@@ -52,6 +52,20 @@ import kotlin.coroutines.resumeWithException
  * joined with the untouched sound into one MP4.
  */
 
+private fun rotationOf(context: Context, uri: Uri): Int {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+    } finally {
+        retriever.release()
+    }
+}
+
+/** Saved next to the sections, so it is still known after an interruption. */
+private fun note(section: File, width: Int, height: Int, rotation: Int) =
+    File(section.parentFile, "format").writeText("$width $height $rotation")
+
 private class Packets(file: File, csd: ByteArray) : AutoCloseable {
     private val out = DataOutputStream(file.outputStream().buffered()).apply { writeInt(csd.size); write(csd) }
 
@@ -140,6 +154,7 @@ object SoftwareEncoder {
                         handle = X265.open(w, h, fps, spec.effort, spec.crf, full, primaries, 1, matrix)
                         if (handle == 0L) throw Skip("The software encoder could not start")
                         packets = Packets(target, X265.headers(handle))
+                        note(target, w, h, rotationOf(context, source))
                     }
                     val (y, u, v) = image.planes
                     drain(
@@ -185,6 +200,8 @@ object HardwareEncoder {
                 for (key in listOf("csd-0", "csd-1")) {
                     format.getByteBuffer(key)?.let { b -> while (b.hasRemaining()) csd.add(b.get()) }
                 }
+                // Media3 may store a portrait video lying down with a different turn than the original's.
+                note(target, format.int(MediaFormat.KEY_WIDTH, 0), format.int(MediaFormat.KEY_HEIGHT, 0), rotationOf(context, Uri.fromFile(temporary)))
                 val buffer = ByteBuffer.allocateDirect(format.int(MediaFormat.KEY_MAX_INPUT_SIZE, 8 shl 20))
                 var bytes = ByteArray(1 shl 20)
                 Packets(target, csd.toByteArray()).use { packets ->
@@ -256,7 +273,7 @@ object Joiner {
             val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(output)).setAttemptStreamableOutputEnabled(false).build()
             fun tag(key: Int) = retriever.extractMetadata(key)
 
-            val rotation = tag(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val (width, height, rotation) = File(sections.first().parentFile, "format").readText().split(' ').map { it.toInt() }
             muxer.addMetadataEntry(Mp4OrientationData(rotation))
             tag(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let { text ->
                 val numbers = Regex("[+-][0-9.]+").findAll(text).map { it.value.toFloat() }.toList()
@@ -276,11 +293,10 @@ object Joiner {
                 DataInputStream(section.inputStream().buffered()).use { input ->
                     val csd = ByteArray(input.readInt()).also(input::readFully)
                     if (videoTrack < 0) {
-                        val size = sizeOf(sections)
                         videoTrack = muxer.addTrack(
                             Format.Builder()
                                 .setSampleMimeType(if (isHevc(csd)) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
-                                .setWidth(size.first).setHeight(size.second)
+                                .setWidth(width).setHeight(height)
                                 .setColorInfo(colour)
                                 .setInitializationData(if (isHevc(csd)) listOf(csd) else splitH264(csd))
                                 .build(),
@@ -315,12 +331,6 @@ object Joiner {
             extractor.release()
             retriever.release()
         }
-    }
-
-    /** The size the sections were encoded at, saved next to them. */
-    private fun sizeOf(sections: List<File>): Pair<Int, Int> {
-        val (w, h) = File(sections.first().parentFile, "size").readText().split('x').map { it.toInt() }
-        return w to h
     }
 
     private fun colourOf(source: MediaExtractor): ColorInfo {

@@ -74,9 +74,7 @@ object Encoder {
         val partial = File(dir, "joined.mp4")
         val wholeUs = before.durationMs * 1000
         val count = ((wholeUs + sectionUs - 1) / sectionUs).toInt().coerceAtLeast(1)
-        // Coded size: what the file stores, before any rotation is applied.
         val (width, height) = spec.outputSize(before.width, before.height)
-        File(dir, "size").writeText("${width}x$height")
 
         val sections = (0 until count).map { File(dir, "section-%05d".format(it)) }
         for ((i, section) in sections.withIndex()) {

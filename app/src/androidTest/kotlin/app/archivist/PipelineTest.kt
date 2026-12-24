@@ -35,7 +35,8 @@ class PipelineTest {
 
     @Before fun setUp() {
         clean()
-        Encoder.videoMime = "video/avc"
+        HardwareEncoder.videoMime = "video/avc"
+        Settings(context).softwareAtNight = false
         Settings(context).folders = setOf(FOLDER)
         Settings(context).keepOriginalDays = 7
         video = publish(makeVideo(File(context.cacheDir, "sample.mp4")))
@@ -108,11 +109,92 @@ class PipelineTest {
     /** The real output format, at a size the virtual phone's HEVC encoder can handle. */
     @Test fun hevc_output_is_offered() = runBlocking {
         clean()
-        Encoder.videoMime = "video/hevc"
+        HardwareEncoder.videoMime = "video/hevc"
         video = publish(makeVideo(File(context.cacheDir, "small.mp4"), 512, 288))
         Media.scan(context, since = 0)
         NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
         assertEquals(store.get(Status.SKIPPED).firstOrNull()?.note, 1, store.get(Status.REVIEW).size)
+    }
+
+    private fun software(width: Int = 512, height: Int = 288, shortSide: Int = 0): Item {
+        clean()
+        Settings(context).softwareAtNight = true
+        Settings(context).effort = "fast"
+        Settings(context).crf = 30
+        Settings(context).shortSide = shortSide
+        video = publish(makeVideo(File(context.cacheDir, "soft.mp4"), width, height))
+        Media.scan(context, since = 0)
+        return store.get(Status.PLANNED).single()
+    }
+
+    private suspend fun compressed(item: Item): Item {
+        NightWorker.compressOne(context, store, item)
+        val review = store.get(Status.REVIEW).singleOrNull()
+        assertNotNull("not offered: ${store.get(Status.SKIPPED).firstOrNull()?.note}", review)
+        return review!!
+    }
+
+    @Test fun software_encoding_keeps_sound_date_and_place() = runBlocking {
+        val item = software()
+        val date = tag(video, MediaMetadataRetriever.METADATA_KEY_DATE)
+        val place = location(video)
+        Thread.sleep(1500)
+        val review = compressed(item)
+        val output = Uri.fromFile(File(review.output!!))
+        val probe = Media.probe(context, output)
+        assertEquals(1, probe.audioTracks)
+        assertEquals(512, probe.width)
+        assertTrue("length ${probe.durationMs}", probe.durationMs in 3700..4300)
+        Replacer.replace(context, review)
+        assertEquals(place, location(video))
+        assertEquals(date, tag(video, MediaMetadataRetriever.METADATA_KEY_DATE))
+    }
+
+    @Test fun an_interrupted_video_carries_on_from_finished_sections() = runBlocking {
+        val item = software()
+        Encoder.sectionUs = 1_000_000
+        val spec = NightWorker.specFor(context, item)
+        try {
+            // Stop after the first sections, as if the phone had been unplugged.
+            runCatching { Encoder.compress(context, item, spec) { if (it >= 0.5f) throw IllegalStateException("unplugged") } }
+            val kept = Encoder.outputDir(context).walk().filter { it.name.matches(Regex("section-\\d+")) }.toList()
+            assertTrue("kept ${kept.size}", kept.size in 2..3)
+            val stamps = kept.map { it.lastModified() }
+            Thread.sleep(1100)
+            var reused = false
+            val file = Encoder.compress(context, item, spec) { if (it >= 0.75f) reused = kept.map { f -> f.lastModified() } == stamps }
+            assertTrue("finished sections were redone", reused)
+            assertTrue(Media.probe(context, Uri.fromFile(file)).durationMs in 3700..4300)
+        } finally {
+            Encoder.sectionUs = 10_000_000
+        }
+    }
+
+    @Test fun a_smaller_resolution_is_a_standard_one() = runBlocking {
+        val item = software(1280, 960, shortSide = 720)
+        val probe = Media.probe(context, Uri.fromFile(File(compressed(item).output!!)))
+        assertEquals(960 to 720, probe.width to probe.height)
+    }
+
+    @Test fun size_is_predicted_near_the_real_result() = runBlocking {
+        val item = software()
+        val range = Predictor.predict(context, item, NightWorker.specFor(context, item))
+        val real = compressed(item).outputSize
+        assertTrue("predicted $range, got $real", real in range.first * 7 / 10..range.last * 13 / 10)
+    }
+
+    @Test fun benchmark_measures_and_recommends() = runBlocking {
+        val best = Benchmark.run(context, secondsPerStep = 2) {}
+        assertTrue(best in EFFORTS)
+        assertTrue(Settings(context).speed("fast") > 0)
+    }
+
+    @Test fun library_lists_and_queues_by_hand() {
+        val found = Media.library(context).single { it.folder == FOLDER }
+        assertTrue(found.bitrate > 1_000_000)
+        Media.enqueue(context, listOf(found), urgent = false)
+        assertEquals(1, store.get(Status.PLANNED).size)
+        Scheduler.stopNight(context)
     }
 
     private fun name(uri: Uri) = context.contentResolver.query(

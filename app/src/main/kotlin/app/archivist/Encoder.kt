@@ -1,103 +1,134 @@
 package app.archivist
 
 import android.content.Context
-import android.media.MediaCodecInfo.EncoderCapabilities
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.VideoEncoderSettings
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.SystemClock
+import android.content.Intent
+import android.content.IntentFilter
+import android.text.format.Formatter
+import android.util.Log
+import kotlinx.coroutines.delay
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class Skip(message: String) : Exception(message)
 
-/** Compresses one video with the phone's hardware encoder, through Google's Media3. */
+/** Compresses one video in sections, joins them and checks the result. */
 object Encoder {
-    /** HEVC. Tests change it because the virtual phone cannot encode HEVC above 512 pixels. */
-    var videoMime = MimeTypes.VIDEO_H265
+    /** Tests shorten this. */
+    var sectionUs = 10_000_000L
 
     fun outputDir(context: Context) = File(context.filesDir, "compressed").apply { mkdirs() }
 
-    /** Returns the finished, checked file. Throws [Skip] when the video should be left alone. */
-    suspend fun compress(context: Context, item: Item, quality: Quality): File {
+    private fun workDir(context: Context, item: Item, spec: Spec) =
+        File(outputDir(context), "${item.id}-${spec.encode().replace(';', '_')}-${item.modified}")
+
+    /** Waits while the phone is too hot, judged by Android and by the battery's temperature. */
+    suspend fun coolDown(context: Context) {
+        val power = context.getSystemService(PowerManager::class.java)
+        while (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemperature(context) >= 420) {
+            delay(30_000)
+        }
+    }
+
+    private fun batteryTemperature(context: Context) =
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+
+    private fun hardwareBitrate(spec: Spec, probe: Probe): Int {
+        val (w, h) = spec.outputSize(probe.width, probe.height)
+        return Rules.scaled(spec.hardwareBitrate, w, h, probe.fps)
+    }
+
+    /**
+     * Returns the finished, checked file. Throws [Skip] when the video should be left alone.
+     * If cancelled, finished sections stay and the next call carries on from them.
+     */
+    suspend fun compress(context: Context, item: Item, spec: Spec, progress: (Float) -> Unit = {}): File {
         val source = Media.original(context, item.uri)
         val before = Media.probe(context, source)
         if (before.hdr) throw Skip("HDR video, left as it is so the colours are not damaged")
         if (before.fps > 100) throw Skip("Slow motion, left as it is")
         if (before.audioTracks > 1) throw Skip("Has several sound tracks, which would be lost")
-
-        val bitrate = Rules.scaled(quality.bitrateAt1080p60, before.width, before.height, before.fps)
-        if (!Rules.savesEnough(item.size, Rules.expectedSize(item.durationMs, bitrate))) {
+        if (!spec.software &&
+            !Rules.savesEnough(item.size, Rules.expectedSize(item.durationMs, hardwareBitrate(spec, before)))
+        ) {
             throw Skip("Would not get meaningfully smaller")
         }
-        if (context.filesDir.usableSpace < item.size + 500_000_000) {
-            throw Skip("Not enough free space")
+        val needed = item.size + 500_000_000
+        if (context.filesDir.usableSpace < needed) {
+            throw Skip("Not enough free space: ${Formatter.formatShortFileSize(context, needed)} needed")
         }
 
-        val partial = File(outputDir(context), "${item.id}.partial.mp4")
+        val dir = workDir(context, item, spec)
+        // Sections made with other settings, or from an older version of the file, are useless.
+        outputDir(context).listFiles { f -> f.isDirectory && f.name.startsWith("${item.id}-") && f != dir }
+            ?.forEach { it.deleteRecursively() }
+        dir.mkdirs()
+
         val done = File(outputDir(context), "${item.id}.mp4")
-        partial.delete()
-        try {
-            transcode(context, source, partial, bitrate)
-            check(context, partial, before, item)
-            if (!partial.renameTo(done)) throw Skip("Could not save the result")
-            return done
-        } finally {
-            partial.delete()
+        val partial = File(dir, "joined.mp4")
+        val wholeUs = before.durationMs * 1000
+        val count = ((wholeUs + sectionUs - 1) / sectionUs).toInt().coerceAtLeast(1)
+        // Coded size: what the file stores, before any rotation is applied.
+        val (width, height) = spec.outputSize(before.width, before.height)
+        File(dir, "size").writeText("${width}x$height")
+
+        val sections = (0 until count).map { File(dir, "section-%05d".format(it)) }
+        for ((i, section) in sections.withIndex()) {
+            progress(i.toFloat() / count)
+            if (section.exists()) continue
+            coolDown(context)
+            val start = i * sectionUs
+            val end = if (i == count - 1) Long.MAX_VALUE else start + sectionUs
+            val temporary = File(dir, section.name + ".tmp")
+            if (spec.software) {
+                val began = SystemClock.elapsedRealtime()
+                val fps = before.fps.roundToInt().coerceIn(1, 120).takeIf { before.fps > 0 } ?: 30
+                val frames = SoftwareEncoder.section(context, source, temporary, spec, fps, start, end) { coolDown(context) }
+                if (frames == 0) throw Skip("Part of the video could not be read")
+                measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began)
+            } else {
+                HardwareEncoder.section(context, source, temporary, spec, hardwareBitrate(spec, before), start, minOf(end, wholeUs), wholeUs)
+            }
+            if (!temporary.renameTo(section)) throw Skip("Could not save the result")
         }
+        progress(1f)
+        try {
+            Joiner.join(context, source, sections, partial)
+            check(context, partial, before, spec, item)
+            if (!partial.renameTo(done)) throw Skip("Could not save the result")
+        } catch (e: Skip) {
+            dir.deleteRecursively()
+            throw e
+        }
+        dir.deleteRecursively()
+        return done
     }
 
-    private suspend fun transcode(context: Context, source: Uri, target: File, bitrate: Int) =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { continuation ->
-                val encoders = DefaultEncoderFactory.Builder(context)
-                    .setRequestedVideoEncoderSettings(
-                        VideoEncoderSettings.Builder()
-                            .setBitrate(bitrate)
-                            .setBitrateMode(EncoderCapabilities.BITRATE_MODE_VBR)
-                            .build(),
-                    )
-                    .setEnableFallback(true)
-                    .build()
-                val transformer = Transformer.Builder(context)
-                    .setVideoMimeType(videoMime)
-                    .setEncoderFactory(encoders)
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            continuation.resume(Unit)
-                        }
-
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            continuation.resumeWithException(exportException)
-                        }
-                    })
-                    .build()
-                transformer.start(MediaItem.fromUri(source), target.path)
-                continuation.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
-            }
-        }
+    /** Real work corrects the benchmark's guess, including how the phone slows when hot. */
+    private fun measured(context: Context, spec: Spec, width: Int, height: Int, frames: Int, millis: Long) {
+        if (millis < 1000) return
+        val fps = (frames * 1000f / millis) * (width * height / (1920f * 1080f))
+        val settings = Settings(context)
+        val old = settings.speed(spec.effort)
+        settings.setSpeed(spec.effort, if (old == 0f) fps else old * 0.8f + fps * 0.2f)
+    }
 
     /** Never offer a file that is damaged, shorter, silent, resized or not clearly smaller. */
-    private fun check(context: Context, file: File, before: Probe, item: Item) {
+    private fun check(context: Context, file: File, before: Probe, spec: Spec, item: Item) {
         val after = Media.probe(context, Uri.fromFile(file))
-        if (abs(after.durationMs - before.durationMs) > 1000) throw Skip("The result had a different length")
+        if (abs(after.durationMs - before.durationMs) > 1000) {
+            Log.w("Archivist", "Length ${before.durationMs} became ${after.durationMs}: $after")
+            throw Skip("The result had a different length")
+        }
         if (before.audioTracks > 0 && after.audioTracks == 0) throw Skip("The result lost its sound")
-        if (minOf(after.width, after.height) != minOf(before.width, before.height) ||
-            maxOf(after.width, after.height) != maxOf(before.width, before.height)
-        ) {
+        val (w, h) = spec.outputSize(before.width, before.height)
+        if (abs(minOf(after.width, after.height) - minOf(w, h)) > 2 || abs(maxOf(after.width, after.height) - maxOf(w, h)) > 2) {
             throw Skip("This phone cannot compress this picture size")
         }
         if (!Rules.savesEnough(item.size, file.length())) throw Skip("Result was not at least 20 % smaller")

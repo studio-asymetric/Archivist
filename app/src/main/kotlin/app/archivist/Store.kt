@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 
-enum class Status { PLANNED, ENCODING, REVIEW, REJECTED, SKIPPED, REPLACING, DONE, RESTORED }
+enum class Status { PLANNED, ENCODING, REVIEW, REJECTED, PAUSED, SKIPPED, REPLACING, DONE, RESTORED }
 
 data class Item(
     val id: Long = 0,
@@ -28,10 +28,18 @@ data class Item(
     val originalHash: String? = null,
     val newHash: String? = null,
     val replacedAt: Long = 0,
+    /** Settings for this video only, see [Spec.encode]. Null follows the app's settings. */
+    val spec: String? = null,
+    /** "Compress now" rather than tonight. */
+    val urgent: Boolean = false,
+    /** Order in the queue. */
+    val position: Long = 0,
+    /** Predicted size in bytes, as "low-high". */
+    val predicted: String? = null,
 )
 
 /** One row per video the app has ever picked up. It is also the journal for safe replacement. */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "archivist.db", null, 1) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "archivist.db", null, 2) {
     /** Bumped on every change so screens can reload. */
     val changes = MutableStateFlow(0)
 
@@ -42,15 +50,28 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "a
             fps REAL, status TEXT, output TEXT, output_size INTEGER, note TEXT, backup TEXT,
             original_hash TEXT, new_hash TEXT, replaced_at INTEGER)""",
         )
+        onUpgrade(db, 1, 2)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            for (column in listOf("spec TEXT", "urgent INTEGER DEFAULT 0", "position INTEGER DEFAULT 0", "predicted TEXT")) {
+                db.execSQL("ALTER TABLE items ADD COLUMN $column")
+            }
+        }
+    }
 
     /** Adds a video once. Videos already known (done, refused, skipped) are not added again. */
     fun addIfNew(item: Item) {
         writableDatabase.insertWithOnConflict("items", null, values(item), SQLiteDatabase.CONFLICT_IGNORE)
         changes.value++
     }
+
+    fun byId(id: Long): Item? = readableDatabase.query("items", null, "id = ?", arrayOf("$id"), null, null, null)
+        .use { if (it.moveToFirst()) read(it) else null }
+
+    fun byUri(uri: Uri): Item? = readableDatabase.query("items", null, "uri = ?", arrayOf("$uri"), null, null, null)
+        .use { if (it.moveToFirst()) read(it) else null }
 
     fun save(item: Item) {
         writableDatabase.update("items", values(item), "id = ?", arrayOf(item.id.toString()))
@@ -65,7 +86,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "a
     fun get(vararg status: Status): List<Item> {
         val marks = status.joinToString(",") { "?" }
         return readableDatabase.query(
-            "items", null, "status IN ($marks)", status.map { it.name }.toTypedArray(), null, null, "id",
+            "items", null, "status IN ($marks)", status.map { it.name }.toTypedArray(), null, null, "position, id",
         ).use { c -> buildList { while (c.moveToNext()) add(read(c)) } }
     }
 
@@ -74,7 +95,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "a
         put("duration", i.durationMs); put("width", i.width); put("height", i.height); put("fps", i.fps)
         put("status", i.status.name); put("output", i.output); put("output_size", i.outputSize)
         put("note", i.note); put("backup", i.backup?.toString()); put("original_hash", i.originalHash)
-        put("new_hash", i.newHash); put("replaced_at", i.replacedAt)
+        put("new_hash", i.newHash); put("replaced_at", i.replacedAt); put("spec", i.spec)
+        put("urgent", if (i.urgent) 1 else 0); put("position", i.position); put("predicted", i.predicted)
     }
 
     private fun read(c: Cursor): Item {
@@ -86,7 +108,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "a
             height = l("height").toInt(), fps = c.getFloat(c.getColumnIndexOrThrow("fps")),
             status = Status.valueOf(s("status")), output = s("output"), outputSize = l("output_size"),
             note = s("note"), backup = s("backup")?.let(Uri::parse), originalHash = s("original_hash"),
-            newHash = s("new_hash"), replacedAt = l("replaced_at"),
+            newHash = s("new_hash"), replacedAt = l("replaced_at"), spec = s("spec"), urgent = l("urgent") == 1L,
+            position = l("position"), predicted = s("predicted"),
         )
     }
 

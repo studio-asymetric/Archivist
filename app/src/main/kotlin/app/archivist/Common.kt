@@ -1,0 +1,101 @@
+package app.archivist
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import android.text.format.Formatter
+import android.util.Size
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
+
+/** Replacing must finish even if the screen is closed. */
+val fileWork = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+@Composable
+fun items(vararg status: Status): List<Item> {
+    val store = Store.get(LocalContext.current)
+    val version by store.changes.collectAsState()
+    // The workers run in the same process, so this also updates while they work.
+    return remember(version) { store.get(*status) }
+}
+
+@Composable
+fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
+
+@Composable
+fun Title(text: String) =
+    Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 16.dp))
+
+@Composable
+fun Heading(text: String) =
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+
+fun duration(seconds: Long): String = when {
+    seconds < 60 -> "under a minute"
+    seconds < 3600 -> "${seconds / 60} min"
+    else -> "${seconds / 3600} h ${seconds / 60 % 60} min"
+}
+
+/** A row of choices where one is picked. */
+@Composable
+fun <T> Chips(options: List<Pair<T, String>>, chosen: T?, pick: (T) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) -> FilterChip(value == chosen, { pick(value) }, { Text(label) }) }
+    }
+}
+
+/** Asks Android once for permission to change these videos, then runs [block]. A refusal changes nothing. */
+@Composable
+fun rememberWriteRequest(): (List<Item>, (List<Item>) -> Unit) -> Unit {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) pending?.invoke()
+        pending = null
+    }
+    return { items, block ->
+        val present = items.filter { Media.stat(context, it.uri) != null }
+        items.filter { it !in present }.forEach {
+            Store.get(context).save(it.copy(status = Status.SKIPPED, note = "The original no longer exists"))
+        }
+        if (present.isNotEmpty()) {
+            pending = { block(present) }
+            val request = MediaStore.createWriteRequest(context.contentResolver, present.map { it.uri })
+            launcher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        }
+    }
+}
+
+@Composable
+fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.dp)) {
+    val context = LocalContext.current
+    val image by produceState<Bitmap?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.loadThumbnail(uri, Size(640, 360), null) }.getOrNull()
+        }
+    }
+    Box(modifier) {
+        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+fun open(context: android.content.Context, action: String, data: String): Boolean =
+    runCatching { context.startActivity(Intent(action, Uri.parse(data))) }.isSuccess

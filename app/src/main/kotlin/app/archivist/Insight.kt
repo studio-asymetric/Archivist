@@ -1,0 +1,165 @@
+package app.archivist
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+
+/** Predicts a compressed size by really compressing three short samples from the video. */
+object Predictor {
+    private const val SAMPLE_US = 2_000_000L
+
+    suspend fun predict(context: Context, item: Item, spec: Spec): LongRange = withContext(Dispatchers.Default) {
+        val source = Media.original(context, item.uri)
+        val probe = Media.probe(context, source)
+        val wholeUs = probe.durationMs * 1000
+        val length = minOf(SAMPLE_US, wholeUs)
+        val starts = listOf(0.15, 0.5, 0.85).map { ((wholeUs - length) * it).toLong().coerceAtLeast(0) }.distinct()
+        val sample = File(context.cacheDir, "sample-${item.id}-${System.nanoTime()}")
+        var bytes = 0L
+        var sampled = 0L
+        try {
+            for (start in starts) {
+                if (spec.software) {
+                    val fps = probe.fps.roundToInt().coerceIn(1, 120).takeIf { probe.fps > 0 } ?: 30
+                    SoftwareEncoder.section(context, source, sample, spec, fps, start, start + length) {}
+                } else {
+                    val (w, h) = spec.outputSize(probe.width, probe.height)
+                    val bitrate = Rules.scaled(spec.hardwareBitrate, w, h, probe.fps)
+                    HardwareEncoder.section(context, source, sample, spec, bitrate, start, start + length, wholeUs)
+                }
+                bytes += payload(sample)
+                sampled += length
+            }
+        } finally {
+            sample.delete()
+        }
+        val sound = if (probe.audioTracks > 0) 160_000L / 8 * probe.durationMs / 1000 else 0
+        val middle = bytes * wholeUs / sampled.coerceAtLeast(1) + sound
+        middle * 8 / 10..middle * 12 / 10
+    }
+
+    /** Bytes of picture data in a packet file. */
+    private fun payload(file: File): Long = RandomAccessFile(file, "r").use { input ->
+        val header = input.readInt()
+        input.seek(4L + header)
+        var total = 0L
+        while (input.filePointer < input.length()) {
+            input.readLong()
+            input.readBoolean()
+            val n = input.readInt()
+            input.seek(input.filePointer + n)
+            total += n
+        }
+        total
+    }
+}
+
+/** Measures how fast this phone runs x265, with a built-in moving test picture. */
+object Benchmark {
+    private val tested = listOf("fast", "medium", "slow", "slower")
+
+    /** Returns the recommended effort. [step] receives the name of the step being measured. */
+    suspend fun run(context: Context, secondsPerStep: Int = 25, step: (String) -> Unit): String = withContext(Dispatchers.Default) {
+        val settings = Settings(context)
+        val width = 1920
+        val height = 1080
+        val y = ByteBuffer.allocateDirect(width * height)
+        val u = ByteBuffer.allocateDirect(width * height / 4)
+        val v = ByteBuffer.allocateDirect(width * height / 4)
+        for (i in 0 until u.capacity()) {
+            u.put(i, 128.toByte())
+            v.put(i, 128.toByte())
+        }
+        val random = java.util.Random(1)
+        val noise = ByteArray(width * 2) { (128 + random.nextInt(24)).toByte() }
+        for (effort in tested) {
+            step(effort)
+            val handle = X265.open(width, height, 30, effort, settings.crf, 0, 1, 1, 1)
+            if (handle == 0L) continue
+            try {
+                val began = SystemClock.elapsedRealtime()
+                var frames = 0
+                while (frames < 120 && SystemClock.elapsedRealtime() - began < secondsPerStep * 1000L) {
+                    coroutineContext.ensureActive()
+                    for (row in 0 until height) {
+                        y.position(row * width)
+                        y.put(noise, (row * 3 + frames * 7) % width, width)
+                    }
+                    X265.encode(handle, y, width, 1, u, width / 2, 1, v, width / 2, 1, 0, 0, width, height, frames.toLong())
+                    frames++
+                }
+                while (X265.flush(handle) != null) Unit
+                val seconds = (SystemClock.elapsedRealtime() - began) / 1000f
+                if (seconds > 0) settings.setSpeed(effort, frames / seconds)
+            } finally {
+                X265.close(handle)
+            }
+        }
+        recommend(context)
+    }
+
+    /** The most careful effort that still gets through 20 minutes of 60 fps video in a night. */
+    fun recommend(context: Context): String {
+        val settings = Settings(context)
+        val night = Duration.between(settings.plugInTime, settings.wakeTime).seconds.let { if (it <= 0) it + 86_400 else it }
+        return Rules.effortFor(tested.associateWith { settings.speed(it) }, 20 * 60 * 60, night.coerceAtMost(6 * 3600))
+    }
+
+    /** Seconds needed for [frames] 1080p frames, or null if this effort was never measured. */
+    fun seconds(context: Context, effort: String, frames: Long): Long? =
+        Settings(context).speed(effort).takeIf { it > 0 }?.let { (frames / it).toLong() }
+}
+
+/**
+ * Learns the usual plug-in time without watching all day: Android wakes this once, at the first
+ * time the phone is charging after 19:00, and it goes back to sleep until the next evening.
+ */
+class ChargeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val settings = Settings(applicationContext)
+        val now = LocalTime.now()
+        if (now.hour >= 19 || now.hour < 5) {
+            settings.plugInHistory += now.toSecondOfDay()
+            val history = settings.plugInHistory
+            if (settings.learnHours && history.size >= 5) {
+                settings.plugInTime = LocalTime.ofSecondOfDay(Rules.typicalTime(history).toLong())
+                Scheduler.scheduleEvening(applicationContext)
+            }
+        }
+        schedule(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        return Result.success()
+    }
+
+    companion object {
+        fun schedule(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+            val now = LocalDateTime.now()
+            val delay = Duration.between(now, Rules.next(LocalTime.of(19, 0), now)).toMillis()
+            // Already evening and nothing recorded yet today: look right away.
+            val wait = if (policy == ExistingWorkPolicy.KEEP && (now.hour >= 19 || now.hour < 5)) 0 else delay
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "charging", policy,
+                OneTimeWorkRequestBuilder<ChargeWorker>()
+                    .setInitialDelay(wait, TimeUnit.MILLISECONDS)
+                    .setConstraints(Constraints.Builder().setRequiresCharging(true).build())
+                    .build(),
+            )
+        }
+    }
+}

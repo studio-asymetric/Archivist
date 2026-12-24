@@ -14,6 +14,15 @@ android {
         versionCode = 1
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
+    }
+    ndkVersion = "29.0.14206865"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
     buildFeatures { compose = true }
     // Media3 marks its editing tools "unstable": they may change between versions. The tests catch that.
@@ -30,6 +39,9 @@ dependencies {
     implementation("androidx.media3:media3-transformer:$media3")
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-effect:$media3")
+    implementation("androidx.media3:media3-muxer:$media3")
+    implementation("androidx.media3:media3-container:$media3")
     implementation("androidx.work:work-runtime:2.12.0")
 
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))

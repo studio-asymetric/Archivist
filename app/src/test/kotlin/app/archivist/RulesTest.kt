@@ -29,4 +29,23 @@ class RulesTest {
         assertEquals(noon.withHour(23).withMinute(30), Rules.next(LocalTime.of(23, 30), noon))
         assertEquals(noon.plusDays(1).withHour(7), Rules.next(LocalTime.of(7, 0), noon))
     }
+
+    @Test fun plug_in_time_is_learned_across_midnight() {
+        fun at(h: Int, m: Int) = h * 3600 + m * 60
+        assertEquals(at(23, 50), Rules.typicalTime(listOf(at(23, 40), at(0, 20), at(23, 50), at(1, 0), at(22, 0))))
+    }
+
+    @Test fun the_most_careful_effort_that_fits_the_night_is_chosen() {
+        val speeds = mapOf("fast" to 12f, "medium" to 6f, "slow" to 2f)
+        assertEquals("medium", Rules.effortFor(speeds, 72_000, 6 * 3600L))
+        assertEquals("fast", Rules.effortFor(speeds, 72_000, 60L))
+    }
+
+    @Test fun resolution_only_shrinks_to_standard_sizes_in_the_same_shape() {
+        val spec = Spec(true, "medium", 22, 10_000_000, 1080)
+        assertEquals(1920 to 1080, spec.outputSize(3840, 2160))
+        assertEquals(1080 to 1920, spec.outputSize(2160, 3840))
+        assertEquals(1280 to 720, spec.outputSize(1280, 720))
+        assertEquals(spec, Spec.decode(spec.encode()))
+    }
 }

@@ -12,6 +12,14 @@ import android.provider.MediaStore
 
 const val ORIGINALS_FOLDER = "Movies/Archivist Originals/"
 
+/** A video as the gallery knows it. */
+data class Video(
+    val uri: Uri, val name: String, val folder: String, val size: Long, val durationMs: Long,
+    val width: Int, val height: Int, val created: Long, val modified: Long, val supported: Boolean,
+) {
+    val bitrate = Rules.bitrate(size, durationMs)
+}
+
 /** What the file itself says, beyond what the gallery knows. */
 data class Probe(val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int)
 
@@ -89,6 +97,54 @@ object Media {
                 )
             }
         }
+    }
+
+    /** Every video on the phone, for the library. */
+    fun library(context: Context): List<Video> {
+        if (!canRead(context)) return emptyList()
+        val columns = arrayOf(
+            MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATE_TAKEN,
+        )
+        return context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, null, null, null)
+            ?.use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        val folder = c.getString(2).orEmpty()
+                        if (folder == ORIGINALS_FOLDER) continue
+                        add(
+                            Video(
+                                uri = ContentUris.withAppendedId(MediaStore.Video.Media.getContentUri(c.getString(9)), c.getLong(0)),
+                                name = c.getString(1), folder = folder, size = c.getLong(3), durationMs = c.getLong(4),
+                                width = c.getInt(5), height = c.getInt(6),
+                                created = if (c.getLong(11) > 0) c.getLong(11) / 1000 else c.getLong(7),
+                                modified = c.getLong(8),
+                                supported = c.getString(10) == "video/mp4" || c.getString(10) == "video/quicktime",
+                            ),
+                        )
+                    }
+                }
+            }.orEmpty()
+    }
+
+    /** Puts hand-picked videos into the queue, also ones skipped or refused before. */
+    fun enqueue(context: Context, videos: List<Video>, urgent: Boolean) {
+        val store = Store.get(context)
+        for (video in videos.filter { it.supported }) {
+            val old = store.byUri(video.uri)
+            // Waiting for review, being replaced or already compressed: leave it.
+            if (old != null && old.status in listOf(Status.REVIEW, Status.REPLACING, Status.DONE, Status.ENCODING)) continue
+            val fps = runCatching { probe(context, original(context, video.uri)).fps }.getOrDefault(30f)
+            val item = Item(
+                id = old?.id ?: 0, uri = video.uri, name = video.name, size = video.size, modified = video.modified,
+                durationMs = video.durationMs, width = video.width, height = video.height, fps = fps, urgent = urgent,
+                position = System.currentTimeMillis(),
+            )
+            if (old == null) store.addIfNew(item) else store.save(item)
+        }
+        if (urgent) Scheduler.startNow(context) else Scheduler.startNight(context)
     }
 
     fun probe(context: Context, uri: Uri): Probe {

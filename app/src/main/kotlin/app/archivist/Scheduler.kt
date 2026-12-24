@@ -9,6 +9,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.concurrent.thread
@@ -19,6 +20,15 @@ object Scheduler {
     const val APPROVE = "app.archivist.APPROVE"
     const val DECLINE = "app.archivist.DECLINE"
     private const val NIGHT_WORK = "night"
+    private const val NOW_WORK = "now"
+
+    /** Starts immediately, on battery too. */
+    fun startNow(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            NOW_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<NightWorker>().setInputData(workDataOf(NightWorker.URGENT to true)).build(),
+        )
+    }
 
     fun broadcast(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
         context, action.hashCode(), Intent(context, AlarmReceiver::class.java).setAction(action),
@@ -70,6 +80,7 @@ object Scheduler {
     fun evening(context: Context) {
         Replacer.purge(context)
         Media.scan(context)
+        ChargeWorker.schedule(context)
         val planned = Store.get(context).get(Status.PLANNED, Status.ENCODING)
         if (planned.isNotEmpty()) {
             Notifications.evening(context, planned)
@@ -91,7 +102,10 @@ class AlarmReceiver : BroadcastReceiver() {
                     Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
                     Scheduler.DECLINE -> { Scheduler.stopNight(app); Notifications.cancelEvening(app) }
                     Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
-                        if (Settings(app).setupDone) Scheduler.scheduleEvening(app)
+                        if (Settings(app).setupDone) {
+                            Scheduler.scheduleEvening(app)
+                            ChargeWorker.schedule(app)
+                        }
                 }
             } finally {
                 pending.finish()

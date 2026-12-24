@@ -3,10 +3,11 @@ package app.archivist
 import android.content.Context
 import java.time.LocalTime
 
-enum class Quality(val label: String, val bitrateAt1080p60: Int) {
-    SMALLER("Smaller", 6_000_000),
-    BALANCED("Balanced", 10_000_000),
-    BEST("Best quality", 16_000_000),
+/** The one simple choice. It sets both the software quality scale and the hardware bitrate. */
+enum class Quality(val label: String, val crf: Int, val bitrateAt1080p60: Int) {
+    SMALLER("Smaller", 26, 6_000_000),
+    BALANCED("Balanced", 22, 10_000_000),
+    BEST("Best quality", 20, 16_000_000),
 }
 
 class Settings(context: Context) {
@@ -18,7 +19,44 @@ class Settings(context: Context) {
 
     var quality: Quality
         get() = Quality.valueOf(prefs.getString("quality", Quality.BALANCED.name)!!)
-        set(v) = prefs.edit().putString("quality", v.name).apply()
+        // Picking a simple level replaces a hand-set number.
+        set(v) = prefs.edit().putString("quality", v.name).remove("crf").apply()
+
+    var crf: Int
+        get() = prefs.getInt("crf", quality.crf)
+        set(v) = prefs.edit().putInt("crf", v).apply()
+
+    var effort: String
+        get() = prefs.getString("effort", "medium")!!
+        set(v) = prefs.edit().putString("effort", v).apply()
+
+    var shortSide: Int
+        get() = prefs.getInt("shortSide", 0)
+        set(v) = prefs.edit().putInt("shortSide", v).apply()
+
+    var softwareAtNight: Boolean
+        get() = prefs.getBoolean("softwareNight", true)
+        set(v) = prefs.edit().putBoolean("softwareNight", v).apply()
+
+    var softwareNow: Boolean
+        get() = prefs.getBoolean("softwareNow", false)
+        set(v) = prefs.edit().putBoolean("softwareNow", v).apply()
+
+    var learnHours: Boolean
+        get() = prefs.getBoolean("learnHours", true)
+        set(v) = prefs.edit().putBoolean("learnHours", v).apply()
+
+    /** Recent plug-in times, as seconds of the day. */
+    var plugInHistory: List<Int>
+        get() = prefs.getString("plugIns", "")!!.split(',').mapNotNull { it.toIntOrNull() }
+        set(v) = prefs.edit().putString("plugIns", v.takeLast(14).joinToString(",")).apply()
+
+    /** Measured software speed in 1080p frames per second, by effort. 0 if unknown. */
+    fun speed(effort: String): Float = prefs.getFloat("fps_$effort", 0f)
+
+    fun setSpeed(effort: String, fps: Float) = prefs.edit().putFloat("fps_$effort", fps).apply()
+
+    fun spec(software: Boolean) = Spec(software, effort, crf, quality.bitrateAt1080p60, shortSide)
 
     var threshold: Int
         get() = prefs.getInt("threshold", 16_000_000)
@@ -32,9 +70,9 @@ class Settings(context: Context) {
         get() = LocalTime.ofSecondOfDay(prefs.getInt("wake", 7 * 3600).toLong())
         set(v) = prefs.edit().putInt("wake", v.toSecondOfDay()).apply()
 
-    /** Open question 2 in the spec. */
+    /** Dalibor chose one day. */
     var keepOriginalDays: Int
-        get() = prefs.getInt("keepDays", 7)
+        get() = prefs.getInt("keepDays", 1)
         set(v) = prefs.edit().putInt("keepDays", v).apply()
 
     /** Open question 3 in the spec: does ignoring the evening notification mean yes? */

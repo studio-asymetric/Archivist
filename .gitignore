@@ -6,3 +6,7 @@ local.properties
 *.jks
 *.keystore
 .idea/
+native/x265/
+native/build/
+native/out/
+.cxx/

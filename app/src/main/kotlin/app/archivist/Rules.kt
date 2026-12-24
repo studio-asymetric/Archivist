@@ -25,6 +25,16 @@ object Rules {
     /** A result is only offered if it saves at least 20 %. */
     fun savesEnough(original: Long, output: Long) = output > 0 && output <= original * 8 / 10
 
+    /** The middle of the recent plug-in times (seconds of the day), counting past midnight as late evening. */
+    fun typicalTime(seconds: List<Int>): Int {
+        val shifted = seconds.map { if (it < 12 * 3600) it + 24 * 3600 else it }.sorted()
+        return shifted[shifted.size / 2] % (24 * 3600)
+    }
+
+    /** The most careful effort that encodes [frames] within [seconds]; "fast" if none does. */
+    fun effortFor(speeds: Map<String, Float>, frames: Int, seconds: Long): String =
+        speeds.entries.lastOrNull { it.value > 0 && frames / it.value <= seconds }?.key ?: "fast"
+
     fun next(time: LocalTime, now: LocalDateTime): LocalDateTime {
         val today = now.toLocalDate().atTime(time)
         return if (today.isAfter(now)) today else today.plusDays(1)

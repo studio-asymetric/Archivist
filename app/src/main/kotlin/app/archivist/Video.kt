@@ -1,0 +1,358 @@
+package app.archivist
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.MediaFormatUtil
+import androidx.media3.container.Mp4LocationData
+import androidx.media3.container.Mp4OrientationData
+import androidx.media3.container.Mp4TimestampData
+import androidx.media3.effect.Presentation
+import androidx.media3.muxer.BufferInfo
+import androidx.media3.muxer.Mp4Muxer
+import androidx.media3.muxer.SeekableMuxerOutput
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/*
+ * A video is compressed in short sections. Each finished section is a small "packet file" of
+ * encoded frames; an interrupted job keeps them and carries on. At the end the sections are
+ * joined with the untouched sound into one MP4.
+ */
+
+private class Packets(file: File, csd: ByteArray) : AutoCloseable {
+    private val out = DataOutputStream(file.outputStream().buffered()).apply { writeInt(csd.size); write(csd) }
+
+    fun add(timeUs: Long, key: Boolean, data: ByteArray, length: Int = data.size) {
+        out.writeLong(timeUs); out.writeBoolean(key); out.writeInt(length); out.write(data, 0, length)
+    }
+
+    override fun close() = out.close()
+}
+
+fun MediaExtractor.selectFirst(prefix: String): MediaFormat? {
+    for (i in 0 until trackCount) {
+        val format = getTrackFormat(i)
+        if (format.getString(MediaFormat.KEY_MIME)!!.startsWith(prefix)) {
+            selectTrack(i)
+            return format
+        }
+    }
+    return null
+}
+
+private fun MediaFormat.int(key: String, fallback: Int) = if (containsKey(key)) getInteger(key) else fallback
+
+/** x265 on the processor. Decodes [startUs, endUs) and writes the encoded frames to [target]. */
+object SoftwareEncoder {
+    /** Returns the number of frames encoded. [pause] is called between frames, to wait out heat. */
+    suspend fun section(
+        context: Context, source: Uri, target: File, spec: Spec, fps: Int,
+        startUs: Long, endUs: Long, pause: suspend () -> Unit,
+    ): Int {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var handle = 0L
+        var packets: Packets? = null
+        try {
+            extractor.setDataSource(context, source, null)
+            val input = extractor.selectFirst("video/") ?: throw Skip("No picture in this file")
+            input.setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible)
+            // The rotation is kept as a note in the file, so the decoder must not turn the picture itself.
+            input.setInteger(MediaFormat.KEY_ROTATION, 0)
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val codec = MediaCodec.createDecoderByType(input.getString(MediaFormat.KEY_MIME)!!)
+            decoder = codec
+            codec.configure(input, null, null, 0)
+            codec.start()
+
+            val info = MediaCodec.BufferInfo()
+            var fed = false
+            var frames = 0
+            fun drain(data: ByteArray?) {
+                if (data != null) packets!!.add(X265.pts(handle), X265.key(handle), data)
+            }
+            while (true) {
+                coroutineContext.ensureActive()
+                if (!fed) {
+                    val i = codec.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
+                        // Frames can be stored out of order, so read a little past the end.
+                        if (n < 0 || extractor.sampleTime > endUs.coerceAtMost(Long.MAX_VALUE - 2_000_000) + 1_000_000) {
+                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            fed = true
+                        } else {
+                            codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 10_000)
+                if (o < 0) continue
+                val time = info.presentationTimeUs
+                if (info.size > 0 && time >= startUs && time < endUs) {
+                    val image = codec.getOutputImage(o) ?: throw Skip("This phone's video decoder cannot be read")
+                    val crop = image.cropRect
+                    if (handle == 0L) {
+                        val out = codec.outputFormat
+                        val (w, h) = spec.outputSize(crop.width() / 2 * 2, crop.height() / 2 * 2)
+                        val full = if (out.int(MediaFormat.KEY_COLOR_RANGE, 2) == MediaFormat.COLOR_RANGE_FULL) 1 else 0
+                        // Android's names for colour standards, translated to the numbers inside video files.
+                        val (primaries, matrix) = when (out.int(MediaFormat.KEY_COLOR_STANDARD, 1)) {
+                            MediaFormat.COLOR_STANDARD_BT601_PAL -> 5 to 5
+                            MediaFormat.COLOR_STANDARD_BT601_NTSC -> 6 to 6
+                            MediaFormat.COLOR_STANDARD_BT2020 -> 9 to 9
+                            else -> 1 to 1
+                        }
+                        handle = X265.open(w, h, fps, spec.effort, spec.crf, full, primaries, 1, matrix)
+                        if (handle == 0L) throw Skip("The software encoder could not start")
+                        packets = Packets(target, X265.headers(handle))
+                    }
+                    val (y, u, v) = image.planes
+                    drain(
+                        X265.encode(
+                            handle, y.buffer, y.rowStride, y.pixelStride, u.buffer, u.rowStride, u.pixelStride,
+                            v.buffer, v.rowStride, v.pixelStride, crop.left, crop.top,
+                            crop.width() / 2 * 2, crop.height() / 2 * 2, time,
+                        ),
+                    )
+                    frames++
+                    pause()
+                }
+                codec.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || time - 500_000 >= endUs) break
+            }
+            if (handle != 0L) {
+                while (true) drain(X265.flush(handle) ?: break)
+            }
+            return frames
+        } finally {
+            packets?.close()
+            if (handle != 0L) X265.close(handle)
+            decoder?.release()
+            extractor.release()
+        }
+    }
+}
+
+/** The phone's video chip, through Google's Media3. */
+object HardwareEncoder {
+    /** HEVC. Tests change it because the virtual phone cannot encode HEVC above 512 pixels. */
+    var videoMime = MimeTypes.VIDEO_H265
+
+    suspend fun section(context: Context, source: Uri, target: File, spec: Spec, bitrate: Int, startUs: Long, endUs: Long, wholeUs: Long) {
+        val temporary = File(target.path + ".mp4")
+        try {
+            transcode(context, source, temporary, spec, bitrate, startUs, if (endUs >= wholeUs) null else endUs)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(temporary.path)
+                val format = extractor.selectFirst("video/") ?: throw Skip("The phone's encoder produced nothing")
+                val csd = mutableListOf<Byte>()
+                for (key in listOf("csd-0", "csd-1")) {
+                    format.getByteBuffer(key)?.let { b -> while (b.hasRemaining()) csd.add(b.get()) }
+                }
+                val buffer = ByteBuffer.allocateDirect(format.int(MediaFormat.KEY_MAX_INPUT_SIZE, 8 shl 20))
+                var bytes = ByteArray(1 shl 20)
+                Packets(target, csd.toByteArray()).use { packets ->
+                    while (true) {
+                        val n = extractor.readSampleData(buffer, 0)
+                        if (n < 0) break
+                        if (bytes.size < n) bytes = ByteArray(n)
+                        buffer.position(0)
+                        buffer.get(bytes, 0, n)
+                        buffer.clear()
+                        val key = extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                        packets.add(startUs + extractor.sampleTime, key, bytes, n)
+                        extractor.advance()
+                    }
+                }
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private suspend fun transcode(
+        context: Context, source: Uri, target: File, spec: Spec, bitrate: Int, startUs: Long, endUs: Long?,
+    ) = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { continuation ->
+            val encoders = DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                .setEnableFallback(true)
+                .build()
+            val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startUs / 1000)
+            if (endUs != null) clipping.setEndPositionMs(endUs / 1000)
+            val item = MediaItem.Builder().setUri(source).setClippingConfiguration(clipping.build()).build()
+            val effects = if (spec.shortSide > 0) {
+                Effects(emptyList(), listOf(Presentation.createForShortSide(spec.shortSide)))
+            } else {
+                Effects.EMPTY
+            }
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(videoMime)
+                .setEncoderFactory(encoders)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        continuation.resume(Unit)
+                    }
+
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        continuation.resumeWithException(exportException)
+                    }
+                })
+                .build()
+            transformer.start(EditedMediaItem.Builder(item).setRemoveAudio(true).setEffects(effects).build(), target.path)
+            continuation.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
+        }
+    }
+}
+
+/** Joins the sections with the original sound, date, location and rotation. */
+object Joiner {
+    fun join(context: Context, source: Uri, sections: List<File>, target: File) {
+        val retriever = MediaMetadataRetriever()
+        val extractor = MediaExtractor()
+        val output = FileOutputStream(target)
+        try {
+            retriever.setDataSource(context, source)
+            extractor.setDataSource(context, source, null)
+            // Without this the writer leaves about 400 KB of empty room at the start of every file.
+            val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(output)).setAttemptStreamableOutputEnabled(false).build()
+            fun tag(key: Int) = retriever.extractMetadata(key)
+
+            val rotation = tag(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            muxer.addMetadataEntry(Mp4OrientationData(rotation))
+            tag(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let { text ->
+                val numbers = Regex("[+-][0-9.]+").findAll(text).map { it.value.toFloat() }.toList()
+                if (numbers.size >= 2) muxer.addMetadataEntry(Mp4LocationData(numbers[0], numbers[1]))
+            }
+            tag(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { text ->
+                val parser = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                runCatching { parser.parse(text) }.getOrNull()?.let {
+                    val since1904 = it.time / 1000 + 2_082_844_800L
+                    muxer.addMetadataEntry(Mp4TimestampData(since1904, since1904))
+                }
+            }
+
+            var videoTrack = -1
+            val colour = colourOf(extractor)
+            for (section in sections) {
+                DataInputStream(section.inputStream().buffered()).use { input ->
+                    val csd = ByteArray(input.readInt()).also(input::readFully)
+                    if (videoTrack < 0) {
+                        val size = sizeOf(sections)
+                        videoTrack = muxer.addTrack(
+                            Format.Builder()
+                                .setSampleMimeType(if (isHevc(csd)) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
+                                .setWidth(size.first).setHeight(size.second)
+                                .setColorInfo(colour)
+                                .setInitializationData(if (isHevc(csd)) listOf(csd) else splitH264(csd))
+                                .build(),
+                        )
+                    }
+                    while (true) {
+                        val time = try { input.readLong() } catch (_: java.io.EOFException) { break }
+                        val key = input.readBoolean()
+                        val data = ByteArray(input.readInt()).also(input::readFully)
+                        muxer.writeSampleData(videoTrack, ByteBuffer.wrap(data), BufferInfo(time, data.size, if (key) C.BUFFER_FLAG_KEY_FRAME else 0))
+                    }
+                }
+            }
+
+            val audio = extractor.selectFirst("audio/")
+            if (audio != null) {
+                val track = muxer.addTrack(MediaFormatUtil.createFormatFromMediaFormat(audio))
+                val buffer = ByteBuffer.allocateDirect(audio.int(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 20))
+                while (true) {
+                    buffer.clear()
+                    val n = extractor.readSampleData(buffer, 0)
+                    if (n < 0) break
+                    buffer.position(0)
+                    buffer.limit(n)
+                    muxer.writeSampleData(track, buffer, BufferInfo(extractor.sampleTime.coerceAtLeast(0), n, C.BUFFER_FLAG_KEY_FRAME))
+                    extractor.advance()
+                }
+            }
+            muxer.close()
+        } finally {
+            output.close()
+            extractor.release()
+            retriever.release()
+        }
+    }
+
+    /** The size the sections were encoded at, saved next to them. */
+    private fun sizeOf(sections: List<File>): Pair<Int, Int> {
+        val (w, h) = File(sections.first().parentFile, "size").readText().split('x').map { it.toInt() }
+        return w to h
+    }
+
+    private fun colourOf(source: MediaExtractor): ColorInfo {
+        var standard = MediaFormat.COLOR_STANDARD_BT709
+        var range = MediaFormat.COLOR_RANGE_LIMITED
+        for (i in 0 until source.trackCount) {
+            val f = source.getTrackFormat(i)
+            if (!f.getString(MediaFormat.KEY_MIME)!!.startsWith("video/")) continue
+            standard = f.int(MediaFormat.KEY_COLOR_STANDARD, standard)
+            range = f.int(MediaFormat.KEY_COLOR_RANGE, range)
+        }
+        val space = when (standard) {
+            MediaFormat.COLOR_STANDARD_BT601_PAL, MediaFormat.COLOR_STANDARD_BT601_NTSC -> C.COLOR_SPACE_BT601
+            MediaFormat.COLOR_STANDARD_BT2020 -> C.COLOR_SPACE_BT2020
+            else -> C.COLOR_SPACE_BT709
+        }
+        return ColorInfo.Builder().setColorSpace(space)
+            .setColorRange(if (range == MediaFormat.COLOR_RANGE_FULL) C.COLOR_RANGE_FULL else C.COLOR_RANGE_LIMITED)
+            .setColorTransfer(C.COLOR_TRANSFER_SDR).build()
+    }
+
+    /** The writer wants H.264's two parameter sets apart: cut before the second start code. */
+    private fun splitH264(csd: ByteArray): List<ByteArray> {
+        val second = (3 until csd.size - 3).firstOrNull {
+            csd[it] == 0.toByte() && csd[it + 1] == 0.toByte() && csd[it + 2] == 0.toByte() && csd[it + 3] == 1.toByte()
+        } ?: return listOf(csd)
+        return listOf(csd.copyOfRange(0, second), csd.copyOfRange(second, csd.size))
+    }
+
+    /** HEVC parameter sets start with NAL type 32; H.264 ones with type 7. */
+    private fun isHevc(csd: ByteArray): Boolean {
+        val start = csd.indexOfFirst { it == 1.toByte() } + 1
+        return start in 1 until csd.size && (csd[start].toInt() shr 1 and 0x3F) == 32
+    }
+}

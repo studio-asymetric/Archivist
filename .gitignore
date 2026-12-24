@@ -10,3 +10,4 @@ native/x265/
 native/build/
 native/out/
 .cxx/
+effort-test/

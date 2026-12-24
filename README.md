@@ -46,4 +46,4 @@ The virtual phone must be started with `-feature -HardwareDecoder`, or video dec
 
 ## Licence
 
-GPL version 3, see `LICENSE`. The app includes the [x265](https://www.x265.org/) encoder (GPL) and Google's Android libraries.
+GPL version 3, see `LICENSE`. The app includes the [x265](https://www.x265.org/) encoder (GPL) and Google's Android libraries. Headlines use Strichpunkt Sans (SIL Open Font License, see `licenses/`).

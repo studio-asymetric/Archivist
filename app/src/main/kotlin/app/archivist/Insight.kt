@@ -1,6 +1,9 @@
 package app.archivist
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
 import android.os.SystemClock
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -21,53 +24,116 @@ import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-/** Predicts a compressed size by really compressing three short samples from the video. */
+/** What compressing a video would bring, before doing it. */
+data class Forecast(
+    val range: LongRange,
+    /** Rough working time, null if unknown. */
+    val seconds: Long?,
+    /** Bits needed per pixel. Noise, water, leaves and shaking need many; a still scene needs few. */
+    val bitsPerPixel: Double?,
+    val original: Long,
+) {
+    val savedPercent = (100 - (range.first + range.last) / 2 * 100 / original.coerceAtLeast(1)).toInt()
+    val worthIt = Rules.savesEnough(original, (range.first + range.last) / 2)
+
+    fun describe(size: (Long) -> String): String {
+        if (!worthIt) return "not worth it, would save " + if (savedPercent > 0) "only about $savedPercent %" else "nothing"
+        val difficulty = when {
+            bitsPerPixel == null -> null
+            bitsPerPixel < 0.03 -> "easy to compress"
+            bitsPerPixel > 0.08 -> "hard to compress"
+            else -> null
+        }
+        return listOfNotNull(
+            "saves about $savedPercent % (${size(range.first)} to ${size(range.last)} left)",
+            seconds?.let { "takes about ${duration(it)}" },
+            difficulty,
+        ).joinToString(" · ")
+    }
+}
+
+/**
+ * Forecasts by really compressing three short samples at the fastest effort. What the other
+ * efforts would do follows from how they compare with it, see [Tuning].
+ */
 object Predictor {
     private const val SAMPLE_US = 2_000_000L
 
-    suspend fun predict(context: Context, item: Item, spec: Spec): LongRange = withContext(Dispatchers.Default) {
+    suspend fun predict(context: Context, item: Item, spec: Spec): Forecast = withContext(Dispatchers.Default) {
         val source = Media.original(context, item.uri)
         val probe = Media.probe(context, source)
         val wholeUs = probe.durationMs * 1000
+        val fps = probe.fps.takeIf { it > 0 } ?: 30f
+        val (w, h) = spec.outputSize(probe.width, probe.height)
+        val sound = soundBytes(context, source, probe)
+        val frames = (fps * probe.durationMs / 1000).toLong()
+        if (!spec.software) {
+            // The video chip is told exactly how much data to use.
+            val size = Rules.expectedSize(probe.durationMs, Rules.scaled(spec.hardwareBitrate, w, h, fps)) + sound
+            return@withContext Forecast(size * 95 / 100..size * 105 / 100, null, null, item.size)
+        }
         val length = minOf(SAMPLE_US, wholeUs)
         val starts = listOf(0.15, 0.5, 0.85).map { ((wholeUs - length) * it).toLong().coerceAtLeast(0) }.distinct()
         val sample = File(context.cacheDir, "sample-${item.id}-${System.nanoTime()}")
-        var bytes = 0L
+        val quick = spec.copy(effort = "fast", crf = Tuning.crf("fast") + spec.crf - Tuning.crf(spec.effort))
+        val total = Sizes()
         var sampled = 0L
+        val began = SystemClock.elapsedRealtime()
         try {
             for (start in starts) {
-                if (spec.software) {
-                    val fps = probe.fps.roundToInt().coerceIn(1, 120).takeIf { probe.fps > 0 } ?: 30
-                    SoftwareEncoder.section(context, source, sample, spec, fps, start, start + length, probe.hlg) {}
-                } else {
-                    val (w, h) = spec.outputSize(probe.width, probe.height)
-                    val bitrate = Rules.scaled(spec.hardwareBitrate, w, h, probe.fps)
-                    HardwareEncoder.section(context, source, sample, spec, bitrate, start, start + length, wholeUs)
-                }
-                bytes += payload(sample)
-                sampled += length
+                sampled += SoftwareEncoder.section(
+                    context, source, sample, quick, fps.roundToInt().coerceIn(1, 120), start, start + length, probe.hlg,
+                ) {}
+                total.add(sample)
             }
         } finally {
             sample.delete()
         }
-        val sound = if (probe.audioTracks > 0) 160_000L / 8 * probe.durationMs / 1000 else 0
-        val middle = bytes * wholeUs / sampled.coerceAtLeast(1) + sound
-        middle * 8 / 10..middle * 12 / 10
+        val millis = SystemClock.elapsedRealtime() - began
+        // A short sample starts with a complete picture, which is large. A whole video has one only
+        // now and then, so the two kinds are counted apart.
+        val sections = (wholeUs / Encoder.sectionUs + 1).coerceAtLeast(frames / 250)
+        val average = total.others / (sampled - total.keys).coerceAtLeast(1)
+        val picture = total.keyBytes / total.keys.coerceAtLeast(1) * sections + average * (frames - sections).coerceAtLeast(0)
+        val middle = (picture * Tuning.sizeAgainstFast(spec.effort)).toLong() + sound
+        Forecast(
+            range = middle * 8 / 10..middle * 12 / 10,
+            seconds = (millis / 1000f * frames / sampled.coerceAtLeast(1) * Tuning.timeAgainstFast(spec.effort)).toLong(),
+            bitsPerPixel = picture * 8.0 / (w.toDouble() * h * frames.coerceAtLeast(1)),
+            original = item.size,
+        )
     }
 
-    /** Bytes of picture data in a packet file. */
-    private fun payload(file: File): Long = RandomAccessFile(file, "r").use { input ->
-        val header = input.readInt()
-        input.seek(4L + header)
-        var total = 0L
-        while (input.filePointer < input.length()) {
-            input.readLong()
-            input.readBoolean()
-            val n = input.readInt()
-            input.seek(input.filePointer + n)
-            total += n
+    private fun soundBytes(context: Context, source: Uri, probe: Probe): Long {
+        if (probe.audioTracks == 0) return 0
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, source, null)
+            val format = extractor.selectFirst("audio/")
+            val rate = format?.takeIf { it.containsKey(MediaFormat.KEY_BIT_RATE) }?.getInteger(MediaFormat.KEY_BIT_RATE) ?: 192_000
+            rate / 8L * probe.durationMs / 1000
+        } finally {
+            extractor.release()
         }
-        total
+    }
+
+    /** Adds up the frames in packet files: complete pictures ("key") and the rest. */
+    private class Sizes {
+        var keyBytes = 0L
+        var keys = 0L
+        var others = 0L
+
+        fun add(file: File) = RandomAccessFile(file, "r").use { input ->
+            val header = input.readInt()
+            input.seek(4L + header)
+            while (input.filePointer < input.length()) {
+                input.readLong()
+                val key = input.readBoolean()
+                val n = input.readInt()
+                input.seek(input.filePointer + n)
+                if (key) { keyBytes += n; keys++ } else others += n
+            }
+        }
     }
 }
 

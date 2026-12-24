@@ -3,32 +3,27 @@ package app.archivist
 import android.content.Context
 import java.time.LocalTime
 
-/** The one simple choice. It sets both the software quality scale and the hardware bitrate. */
-enum class Quality(val label: String, val crf: Int, val bitrateAt1080p60: Int) {
-    SMALLER("Smaller", 26, 6_000_000),
-    BALANCED("Balanced", 22, 10_000_000),
-    BEST("Best quality", 20, 16_000_000),
-}
-
-class Settings(context: Context) {
+class Settings(private val context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var folders: Set<String>
         get() = prefs.getStringSet("folders", emptySet())!!.toSet()
         set(v) = prefs.edit().putStringSet("folders", v).apply()
 
-    var quality: Quality
-        get() = Quality.valueOf(prefs.getString("quality", Quality.BALANCED.name)!!)
-        // Picking a simple level replaces a hand-set number.
-        set(v) = prefs.edit().putString("quality", v.name).remove("crf").apply()
+    /** What the user picked in Advanced. Null: the app picks by itself. */
+    var effortChoice: String?
+        get() = prefs.getString("effortChoice", null)
+        set(v) = prefs.edit().putString("effortChoice", v).apply()
 
-    var crf: Int
-        get() = prefs.getInt("crf", quality.crf)
-        set(v) = prefs.edit().putInt("crf", v).apply()
-
+    /** The effort in use: the picked one, or the highest that fits a night on this phone. */
     var effort: String
-        get() = prefs.getString("effort", "medium")!!
-        set(v) = prefs.edit().putString("effort", v).apply()
+        get() = effortChoice ?: Benchmark.recommend(context)
+        set(v) { effortChoice = v }
+
+    /** Follows the effort. Only tests override it. */
+    var crf: Int
+        get() = prefs.getInt("crfOverride", Tuning.crf(effort))
+        set(v) = prefs.edit().putInt("crfOverride", v).apply()
 
     var shortSide: Int
         get() = prefs.getInt("shortSide", 0)
@@ -56,7 +51,7 @@ class Settings(context: Context) {
 
     fun setSpeed(effort: String, fps: Float) = prefs.edit().putFloat("fps_$effort", fps).apply()
 
-    fun spec(software: Boolean) = Spec(software, effort, crf, quality.bitrateAt1080p60, shortSide)
+    fun spec(software: Boolean) = Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide)
 
     /** How the most recent video ended, shown in the app. */
     var lastResult: String?

@@ -39,6 +39,7 @@ class RulesTest {
         val speeds = mapOf("fast" to 12f, "medium" to 6f, "slow" to 2f)
         assertEquals("medium", Rules.effortFor(speeds, 72_000, 6 * 3600L))
         assertEquals("fast", Rules.effortFor(speeds, 72_000, 60L))
+        assertEquals("medium", Rules.effortFor(mapOf("fast" to 0f, "medium" to 0f), 72_000, 60L))
     }
 
     @Test fun resolution_only_shrinks_to_standard_sizes_in_the_same_shape() {

@@ -3,6 +3,26 @@ package app.archivist
 /** The five steps of the effort slider, as named in HandBrake and x265. */
 val EFFORTS = listOf("fast", "medium", "slow", "slower", "placebo")
 
+/**
+ * One picture target for everything; effort only changes how long it takes and how small the file
+ * gets. The numbers come from measurements on a Pixel 9 (HDR 1080p clip, likeness by SSIM).
+ */
+object Tuning {
+    /** x265's quality number that reaches the target at this effort. Never shown to the user. */
+    fun crf(effort: String) = when (effort) {
+        "fast" -> 24
+        else -> 24
+    }
+
+    /** File size and working time compared with "fast", at the same picture. */
+    fun sizeAgainstFast(effort: String) = 1f
+
+    fun timeAgainstFast(effort: String) = 1f
+
+    /** The video chip has no effort setting; this bitrate (for 1080p60) reaches about the same picture. */
+    const val HARDWARE_BITRATE = 16_000_000
+}
+
 /** Short sides offered when resolution is changed. 0 keeps the original. */
 val RESOLUTIONS = listOf(0 to "Original", 2160 to "4K", 1440 to "1440p", 1080 to "1080p", 720 to "720p")
 

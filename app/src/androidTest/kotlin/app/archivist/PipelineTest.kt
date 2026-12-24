@@ -193,7 +193,7 @@ class PipelineTest {
 
     @Test fun size_is_predicted_near_the_real_result() = runBlocking {
         val item = software()
-        val range = Predictor.predict(context, item, NightWorker.specFor(context, item))
+        val range = Predictor.predict(context, item, NightWorker.specFor(context, item)).range
         val real = compressed(item).outputSize
         assertTrue("predicted $range, got $real", real in range.first * 7 / 10..range.last * 13 / 10)
     }

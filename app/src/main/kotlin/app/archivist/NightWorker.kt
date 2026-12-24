@@ -117,7 +117,15 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         }
                     }
                     val file = withContext(Dispatchers.Default) {
-                        Encoder.compress(context, item, specFor(context, item)) {
+                        val spec = specFor(context, item)
+                        // Hours of night work are not spent on a video that would hardly shrink.
+                        if (spec.software && !item.urgent && item.spec == null && item.durationMs > 30_000) {
+                            val forecast = Predictor.predict(context, item, spec)
+                            if (!Rules.savesEnough(item.size, forecast.range.first)) {
+                                throw Skip("Would save only about ${forecast.savedPercent.coerceAtLeast(0)} %")
+                            }
+                        }
+                        Encoder.compress(context, item, spec) {
                             // Finished sections are skipped at once; the estimate counts from there.
                             if (from < 0 || it - from > 0 && running.value?.done == 0f) from = it
                             running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f))

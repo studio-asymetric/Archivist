@@ -40,11 +40,11 @@ object Notifications {
         val settings = Settings(context)
         val total = items.sumOf { it.size }
         val expected = items.sumOf {
-            Rules.expectedSize(it.durationMs, Rules.scaled(settings.quality.bitrateAt1080p60, it.width, it.height, it.fps))
+            Rules.expectedSize(it.durationMs, Rules.scaled(Tuning.HARDWARE_BITRATE, it.width, it.height, it.fps))
         }
         val size = { bytes: Long -> Formatter.formatShortFileSize(context, bytes) }
         val asks = !settings.compressIfIgnored
-        val text = "${size(total)}, expected to become about ${size(expected)}. Quality: ${settings.quality.label}."
+        val text = "${size(total)}, expected to become about ${size(expected)}. Effort: ${settings.effort}."
         val builder = builder(context, "ask")
             .setContentTitle(plural(items.size) + if (asks) " can be compressed tonight" else " will be compressed tonight")
             .setContentText(text)

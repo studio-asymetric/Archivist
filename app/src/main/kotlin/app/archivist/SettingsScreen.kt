@@ -50,6 +50,11 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
         android.app.TimePickerDialog(context, { _, h, m -> changed { set(LocalTime.of(h, m)) } }, t.hour, t.minute, true).show()
     }
 
+    // Changes count right away. The evening notification follows them when this page is left.
+    DisposableEffect(Unit) {
+        onDispose { if (settings.setupDone) Scheduler.scheduleEvening(context) }
+    }
+
     key(version) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Title(if (first) "Set up Archivist" else "Settings")
@@ -67,10 +72,8 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                     Text(folder.trimEnd('/'))
                 }
             }
-            Heading("Quality")
-            Chips(Quality.entries.map { it to it.label }, settings.quality.takeIf { settings.crf == it.crf }) {
-                changed { settings.quality = it }
-            }
+            Heading("Compression")
+            Text("The picture is kept almost the same as the original, and the app picks how hard to work on it. There is nothing to choose.")
             Heading("Your night")
             TextButton(onClick = { time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false } }) {
                 Text("I usually plug in at ${settings.plugInTime}")
@@ -86,7 +89,7 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
 
             if (first) {
                 Heading("Speed of this phone")
-                Text("Optional. It helps pick the right effort for one night.")
+                Text("Optional. It helps pick the highest effort that fits one night.")
                 SpeedTest(settings) { changed(it) }
             }
             TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
@@ -96,18 +99,18 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             TextButton(onClick = { open(context, Intent.ACTION_VIEW, "https://dontkillmyapp.com") }) {
                 Text("Phone stops apps at night? Help for your brand")
             }
-            Button(
+            if (first) Button(
                 enabled = readable && settings.folders.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 onClick = {
                     // Only videos from now on go into the automatic round; older ones are offered separately.
-                    if (!settings.setupDone) settings.since = System.currentTimeMillis() / 1000
+                    settings.since = System.currentTimeMillis() / 1000
                     settings.setupDone = true
                     Scheduler.scheduleEvening(context)
                     ChargeWorker.schedule(context)
                     done()
                 },
-            ) { Text(if (first) "Save" else "Done") }
+            ) { Text("Start using Archivist") }
         }
     }
 }
@@ -122,24 +125,17 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
     Heading("Encoder for Compress now")
     Chips(engines, settings.softwareNow) { changed { settings.softwareNow = it } }
 
-    // The video chip has neither an effort setting nor a quality number, so they are hidden.
+    // The video chip has no effort setting, so it is hidden when nothing uses x265.
     if (settings.softwareAtNight || settings.softwareNow) {
-        var effort by remember { mutableFloatStateOf(EFFORTS.indexOf(settings.effort).toFloat()) }
-        val name = EFFORTS[effort.roundToInt()]
-        Heading("Effort: $name")
-        Slider(effort, { effort = it; settings.effort = EFFORTS[it.roundToInt()] }, valueRange = 0f..4f, steps = 3)
+        Heading("Effort")
+        Text("More effort takes longer and makes a smaller file. The picture stays the same.")
+        val choices = listOf<Pair<String?, String>>(null to "Automatic") + EFFORTS.map { it to it }
+        Chips(choices, settings.effortChoice) { changed { settings.effortChoice = it } }
         // Ten minutes of 1080p60 is 36 000 frames.
+        val name = settings.effort
         val seconds = Benchmark.seconds(context, name, 36_000)
-        Text(seconds?.let { "10 minutes of 1080p60 video takes about ${duration(it)} here." } ?: "Run the speed test to see how long this takes.")
-        var crf by remember { mutableFloatStateOf(settings.crf.toFloat()) }
-        Heading("Quality number: ${crf.roundToInt()}")
-        Text("Lower is better and larger. 21 to 23 is high quality. The size depends on the video; the Library can predict it.")
-        Slider(crf, { crf = it; settings.crf = it.roundToInt() }, valueRange = 16f..30f, steps = 13)
+        Text(seconds?.let { "$name: 10 minutes of 1080p60 video takes about ${duration(it)} here." } ?: "Run the speed test to see how long $name takes.")
         SpeedTest(settings, changed)
-    }
-    if (!settings.softwareAtNight || !settings.softwareNow) {
-        val bytes = Rules.expectedSize(600_000, settings.quality.bitrateAt1080p60)
-        Text("With the video chip, 10 minutes of 1080p60 becomes about ${size(bytes)}.")
     }
     Heading("Resolution")
     Chips(RESOLUTIONS, settings.shortSide) { changed { settings.shortSide = it } }
@@ -159,13 +155,13 @@ private fun SpeedTest(settings: Settings, changed: (() -> Unit) -> Unit) {
         onClick = {
             measuring = "Starting…"
             scope.launch {
-                val best = Benchmark.run(context) { measuring = "Measuring $it…" }
+                Benchmark.run(context) { measuring = "Measuring $it…" }
                 measuring = null
-                changed { settings.effort = best }
+                changed { }
             }
         },
     ) { Text(measuring ?: "Test this phone's speed (about 2 minutes)") }
-    Text("Recommended for a normal night: ${Benchmark.recommend(context)}")
+    Text("Fits a normal night: ${Benchmark.recommend(context)}")
 }
 
 @Composable

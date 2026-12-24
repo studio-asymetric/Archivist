@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,9 +42,16 @@ fun items(vararg status: Status): List<Item> {
 @Composable
 fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 
+/** The headline of a page. Pages inside a place also get a way [back]. */
 @Composable
-fun Title(text: String) =
-    Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 16.dp))
+fun Title(text: String, back: (() -> Unit)? = null) {
+    Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) {
+            IconButton(onClick = back, modifier = Modifier.offset(x = (-12).dp)) { Icon(painterResource(R.drawable.ic_back), "Back") }
+        }
+        Text(text, style = MaterialTheme.typography.headlineLarge)
+    }
+}
 
 @Composable
 fun Heading(text: String) =

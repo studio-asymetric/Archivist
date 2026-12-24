@@ -45,7 +45,6 @@ fun Review() {
         return
     }
     Column {
-        Title("Review")
         if (review.isEmpty() && interrupted.isEmpty()) Text("Nothing to check.")
         if (review.isNotEmpty()) Text("Anything you leave unmarked stays here for later.")
         if (interrupted.isNotEmpty() && !working) {
@@ -75,7 +74,7 @@ fun Review() {
                             store.save(item.copy(status = Status.PLANNED, output = null, spec = better.encode(), urgent = false, note = null))
                             Scheduler.startNight(context)
                             yes = yes - item.id
-                        }) { Text("Try again at higher quality tonight") }
+                        }) { Text("Looks worse? Try again tonight, stricter") }
                     }
                 }
             }

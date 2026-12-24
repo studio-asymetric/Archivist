@@ -1,0 +1,5 @@
+<!-- Two upward chevrons: an A, and a stack that gets lighter. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M36,56 L54,34.4 L72,56" android:strokeColor="#FFFFFF" android:strokeWidth="8" android:strokeLineCap="butt" android:strokeLineJoin="miter" />
+    <path android:pathData="M36,74 L54,52.4 L72,74" android:strokeColor="#FFFFFF" android:strokeWidth="8" android:strokeLineCap="butt" android:strokeLineJoin="miter" />
+</vector>

@@ -31,9 +31,10 @@ object Rules {
         return shifted[shifted.size / 2] % (24 * 3600)
     }
 
-    /** The most careful effort that encodes [frames] within [seconds]; "fast" if none does. */
+    /** The most careful effort that encodes [frames] within [seconds]; "fast" if none does, "medium" if nothing was measured. */
     fun effortFor(speeds: Map<String, Float>, frames: Int, seconds: Long): String =
-        speeds.entries.lastOrNull { it.value > 0 && frames / it.value <= seconds }?.key ?: "fast"
+        speeds.entries.lastOrNull { it.value > 0 && frames / it.value <= seconds }?.key
+            ?: if (speeds.values.any { it > 0 }) "fast" else "medium"
 
     fun next(time: LocalTime, now: LocalDateTime): LocalDateTime {
         val today = now.toLocalDate().atTime(time)

@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,21 +39,29 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-                        var setup by remember { mutableStateOf(!Settings(app).setupDone) }
-                        BackHandler(enabled = screen != "home") { screen = "home" }
-                        when {
-                            setup -> SettingsScreen(first = true) { setup = false; screen = "home" }
-                            screen == "settings" -> SettingsScreen(first = false) { screen = "home" }
-                            screen == "tonight" -> Tonight()
-                            screen == "review" -> Review()
-                            screen == "library" -> Library(worthwhileOnly = false) { screen = "queue" }
-                            screen == "older" -> Library(worthwhileOnly = true) { screen = "queue" }
-                            screen == "queue" -> Queue()
-                            screen == "history" -> History()
-                            else -> Home { screen = it }
+            ArchivistTheme {
+                var setup by remember { mutableStateOf(!Settings(app).setupDone) }
+                val go = { to: String -> screen = to }
+                BackHandler(enabled = !setup && screen != "home") {
+                    screen = Place.of(screen).screens[0].takeIf { it != screen } ?: "home"
+                }
+                Scaffold(bottomBar = { if (!setup) Dock(screen, go) }) { inner ->
+                    Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding().padding(horizontal = 16.dp)) {
+                        if (setup) {
+                            SettingsScreen(first = true) { setup = false; screen = "home" }
+                        } else {
+                            when (screen) {
+                                "settings" -> SettingsScreen(first = false) {}
+                                "queue", "tonight" -> Queue { screen = "home" }
+                                "library", "older" -> key(screen) { Library(screen == "older") { screen = "queue" } }
+                                "review", "history" -> Column {
+                                    Title("Review")
+                                    Halves("To check", "History", screen == "history") { screen = if (it) "history" else "review" }
+                                    Spacer(Modifier.height(8.dp))
+                                    if (screen == "history") History() else Review()
+                                }
+                                else -> Home(go)
+                            }
                         }
                     }
                 }
@@ -90,11 +97,21 @@ private fun Home(go: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Archivist")
         Status()
+        if (review.isNotEmpty()) {
+            Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (review.size == 1) "Check 1 finished video" else "Check ${review.size} finished videos")
+            }
+        }
+        val tonight = queue.count { !it.urgent && it.status != Status.PAUSED }
+        Link("Queue", if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
+        if (older > 0) Link("Older videos", "$older could be compressed") { go("older") }
+
         val kept = done.filter { it.backup != null }
-        Text("Freed so far: ${size(done.filter { it.backup == null }.sumOf { it.size - it.outputSize })}")
+        Heading("Space freed")
+        Text(size(done.filter { it.backup == null }.sumOf { it.size - it.outputSize }), style = MaterialTheme.typography.headlineLarge)
         if (kept.isNotEmpty()) {
             val until = kept.maxOf { it.replacedAt } + Settings(context).keepOriginalDays * 86_400_000L
             Text("${size(kept.sumOf { it.size })} more is freed when kept originals are deleted, by ${DateFormat.getDateInstance().format(Date(until))}.")
@@ -102,18 +119,6 @@ private fun Home(go: (String) -> Unit) {
                 OutlinedButton(onClick = { confirmPurge = true }) { Text("Storage is low. Delete kept originals now") }
             }
         }
-        Button(onClick = { go("review") }, enabled = review.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-            Text("Review compressed videos (${review.size})")
-        }
-        OutlinedButton(onClick = { go("tonight") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Tonight from ${Settings(context).plugInTime}: ${queue.count { !it.urgent && it.status != Status.PAUSED }} waiting")
-        }
-        if (older > 0) TextButton(onClick = { go("older") }) { Text("$older older videos could be compressed") }
-        HorizontalDivider()
-        TextButton(onClick = { go("library") }) { Text("Library") }
-        TextButton(onClick = { go("queue") }) { Text("Queue (${queue.size})") }
-        TextButton(onClick = { go("history") }) { Text("History and restore") }
-        TextButton(onClick = { go("settings") }) { Text("Settings") }
         PhoneSettings()
     }
     if (confirmPurge) {
@@ -129,6 +134,17 @@ private fun Home(go: (String) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmPurge = false }) { Text("Keep them") } },
         )
+    }
+}
+
+/** A row that opens another page. */
+@Composable
+private fun Link(title: String, text: String, open: () -> Unit) {
+    Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -156,7 +172,7 @@ private fun Status() {
         }) { Text("Turn on notifications") }
     }
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (active != null) {
                 Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now), style = MaterialTheme.typography.titleMedium)
                 Text(active.name, style = MaterialTheme.typography.bodySmall)
@@ -180,7 +196,7 @@ private fun History() {
     val all = items(Status.DONE, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
     val write = rememberWriteRequest()
     Column {
-        Title("History")
+        if (all.isEmpty()) Text("Nothing here yet.")
         LazyColumn {
             items(all, key = { it.id }) { item ->
                 val text = when (item.status) {

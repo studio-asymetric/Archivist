@@ -78,12 +78,17 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             TextButton(onClick = { time(settings.wakeTime) { settings.wakeTime = it } }) { Text("I wake up at ${settings.wakeTime}") }
             Toggle("Learn my plug-in time", settings.learnHours) { changed { settings.learnHours = it } }
             var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
-            Text("Keep originals for ${keep.roundToInt()} days")
+            Text("Keep originals for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"}")
             Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
             Toggle("If I ignore the evening notification, compress anyway", settings.compressIfIgnored) {
                 changed { settings.compressIfIgnored = it }
             }
 
+            if (first) {
+                Heading("Speed of this phone")
+                Text("Optional. It helps pick the right effort for one night.")
+                SpeedTest(settings) { changed(it) }
+            }
             TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
             if (advanced) Advanced(settings) { changed(it) }
 
@@ -110,8 +115,6 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
 @Composable
 private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var measuring by remember { mutableStateOf<String?>(null) }
     val engines = listOf(true to "Software (x265)", false to "Hardware (video chip)")
 
     Heading("Encoder at night")
@@ -132,18 +135,7 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
         Heading("Quality number: ${crf.roundToInt()}")
         Text("Lower is better and larger. 21 to 23 is high quality. The size depends on the video; the Library can predict it.")
         Slider(crf, { crf = it; settings.crf = it.roundToInt() }, valueRange = 16f..30f, steps = 13)
-        OutlinedButton(
-            enabled = measuring == null,
-            onClick = {
-                measuring = "Starting…"
-                scope.launch {
-                    val best = Benchmark.run(context) { measuring = "Measuring $it…" }
-                    measuring = null
-                    changed { settings.effort = best }
-                }
-            },
-        ) { Text(measuring ?: "Test this phone's speed (about 2 minutes)") }
-        Text("Recommended for a normal night: ${Benchmark.recommend(context)}")
+        SpeedTest(settings, changed)
     }
     if (!settings.softwareAtNight || !settings.softwareNow) {
         val bytes = Rules.expectedSize(600_000, settings.quality.bitrateAt1080p60)
@@ -155,6 +147,25 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
     Heading("Compress videos above ${threshold.roundToInt()} Mbit/s")
     Text("For 1080p at 60 frames per second. Other sizes are scaled to match.")
     Slider(threshold, { threshold = it; settings.threshold = it.roundToInt() * 1_000_000 }, valueRange = 5f..40f)
+}
+
+@Composable
+private fun SpeedTest(settings: Settings, changed: (() -> Unit) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var measuring by remember { mutableStateOf<String?>(null) }
+    OutlinedButton(
+        enabled = measuring == null,
+        onClick = {
+            measuring = "Starting…"
+            scope.launch {
+                val best = Benchmark.run(context) { measuring = "Measuring $it…" }
+                measuring = null
+                changed { settings.effort = best }
+            }
+        },
+    ) { Text(measuring ?: "Test this phone's speed (about 2 minutes)") }
+    Text("Recommended for a normal night: ${Benchmark.recommend(context)}")
 }
 
 @Composable

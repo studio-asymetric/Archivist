@@ -81,7 +81,7 @@ object Scheduler {
         Replacer.purge(context)
         Media.scan(context)
         ChargeWorker.schedule(context)
-        val planned = Store.get(context).get(Status.PLANNED, Status.ENCODING)
+        val planned = Store.get(context).get(Status.PLANNED, Status.ENCODING).filter { !it.urgent }
         if (planned.isNotEmpty()) {
             Notifications.evening(context, planned)
             if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)

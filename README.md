@@ -2,36 +2,48 @@
 
 An Android app that shrinks your videos overnight while the phone charges. Nothing is replaced until you say yes.
 
-The product description is the Archivist Spec Sheet. This is the first version of its stage 1.
+## What it does
+
+- Checks the folders you choose and picks videos that use more data than they need.
+- Sends one notification in the evening and compresses while the phone charges and is left alone.
+- In the morning you compare each video and say yes or no.
+- Keeps the original for one day (0 to 30, your choice) so you can restore it.
+- Library with sorting and filters, a queue, compress now or tonight, size prediction, a speed test.
+- Software encoding (x265) with effort and quality controls, or the phone's video chip.
+- Everything stays on the phone. The app has no permission to use the internet.
+
+It has so far been tested only on a virtual phone. Speed, heat, battery use and picture quality on a real phone are not yet known. Try it on copies of videos first.
+
+## Build
+
+Needs JDK 21 and the Android SDK with NDK 29.0.14206865 and CMake 3.31.6. Put the SDK path in `local.properties` as `sdk.dir`.
+
+    bash native/build-x265.sh               # once: downloads and builds the x265 encoder
+    ./gradlew assembleDebug                 # the app: app/build/outputs/apk/debug/
+
+## Test
+
+    ./gradlew testDebugUnitTest             # rules, on the computer
+    ./gradlew connectedDebugAndroidTest     # the whole pipeline, on a virtual phone
+
+The virtual phone must be started with `-feature -HardwareDecoder`, or video decoding fails.
+
+**The phone tests wipe the app's own list and uninstall the app afterwards. Do not run them on a phone you use.**
 
 ## Where things are
 
 | File (in `app/src/main/kotlin/app/archivist/`) | What it does |
 |---|---|
-| `Rules.kt` | Which videos are worth compressing, and by how much |
-| `Media.kt` | Finds videos in the chosen folders |
-| `Scheduler.kt`, `NightWorker.kt` | Evening notification and overnight work |
-| `Encoder.kt` | Compresses one video and checks the result |
+| `Rules.kt`, `Spec.kt`, `Settings.kt` | Which videos are worth compressing, and how |
+| `Media.kt`, `Store.kt` | Finds videos and remembers what happened to them |
+| `Scheduler.kt`, `NightWorker.kt`, `Notifications.kt` | Evening notification and overnight work |
+| `Encoder.kt`, `Video.kt`, `X265.kt` | Compresses one video in sections and checks the result |
 | `Replacer.kt` | Swaps, repairs and restores. The part that must never fail |
-| `Notifications.kt`, `MainActivity.kt` | Everything you see |
+| `Insight.kt` | Size prediction, speed test, learning your plug-in time |
+| `MainActivity.kt`, `ReviewScreen.kt`, `QueueScreens.kt`, `SettingsScreen.kt` | Everything you see |
 
-Only Google's libraries are used (plus JUnit for tests).
+`app/src/main/cpp/` connects the app to x265. `website/` is the one-page site.
 
-## Build and test
+## Licence
 
-Needs JDK 21 and the Android SDK; put the SDK path in `local.properties` as `sdk.dir`.
-
-    ./gradlew assembleDebug                 # the app: app/build/outputs/apk/debug/
-    ./gradlew testDebugUnitTest             # rules, on the computer
-    ./gradlew connectedDebugAndroidTest     # compress, replace, restore on a phone or virtual phone
-
-The virtual phone must be started with `-feature -HardwareDecoder`, or video decoding fails.
-
-**The phone tests wipe the app's own list and uninstall the app afterwards. Run them on a virtual phone, not one you use.**
-
-## Not done yet
-
-- A long video that is interrupted starts again from the beginning.
-- The quality scale, effort slider and software encoding.
-- Learning the plug-in time, size prediction, benchmark, library, queue.
-- A final design.
+GPL version 3, see `LICENSE`. The app includes the [x265](https://www.x265.org/) encoder (GPL) and Google's Android libraries.

@@ -101,14 +101,13 @@ private fun Home(go: (String) -> Unit) {
                 OutlinedButton(onClick = { confirmPurge = true }) { Text("Storage is low. Delete kept originals now") }
             }
         }
-        val replacedToday = skipped.lastOrNull()
         Button(onClick = { go("review") }, enabled = review.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
             Text("Review compressed videos (${review.size})")
         }
         OutlinedButton(onClick = { go("tonight") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Waiting for tonight: ${queue.count { !it.urgent && it.status != Status.PAUSED }}")
+            Text("Tonight from ${Settings(context).plugInTime}: ${queue.count { !it.urgent && it.status != Status.PAUSED }} waiting")
         }
-        replacedToday?.let { Text("Last skipped: ${it.name}. ${it.note}", style = MaterialTheme.typography.bodySmall) }
+        skipped.lastOrNull()?.let { Text("Last skipped: ${it.name}. ${it.note}", style = MaterialTheme.typography.bodySmall) }
         if (older > 0) TextButton(onClick = { go("older") }) { Text("$older older videos could be compressed") }
         HorizontalDivider()
         TextButton(onClick = { go("library") }) { Text("Library") }

@@ -18,6 +18,8 @@ object Scheduler {
     const val EVENING = "app.archivist.EVENING"
     const val MORNING = "app.archivist.MORNING"
     const val APPROVE = "app.archivist.APPROVE"
+    const val PAUSE = "app.archivist.PAUSE"
+    const val STOP = "app.archivist.STOP"
     const val DECLINE = "app.archivist.DECLINE"
     private const val NIGHT_WORK = "night"
     private const val NOW_WORK = "now"
@@ -73,6 +75,21 @@ object Scheduler {
         )
     }
 
+    /** Pauses the video being compressed; the others carry on. */
+    fun pause(context: Context) {
+        val store = Store.get(context)
+        store.get(Status.ENCODING).forEach { store.save(it.copy(status = Status.PAUSED)) }
+    }
+
+    /** Stops everything for now. "Compress now" videos wait in the queue until resumed. */
+    fun stop(context: Context) {
+        val store = Store.get(context)
+        store.get(Status.PLANNED, Status.ENCODING).filter { it.urgent }.forEach { store.save(it.copy(status = Status.PAUSED)) }
+        stopNight(context)
+        WorkManager.getInstance(context).cancelUniqueWork(NOW_WORK)
+        Notifications.cancelProgress(context)
+    }
+
     fun stopNight(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(NIGHT_WORK)
     }
@@ -98,6 +115,8 @@ class AlarmReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     Scheduler.EVENING -> Scheduler.evening(app)
+                    Scheduler.PAUSE -> Scheduler.pause(app)
+                    Scheduler.STOP -> Scheduler.stop(app)
                     Scheduler.MORNING -> Notifications.morning(app)
                     Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
                     Scheduler.DECLINE -> { Scheduler.stopNight(app); Notifications.cancelEvening(app) }

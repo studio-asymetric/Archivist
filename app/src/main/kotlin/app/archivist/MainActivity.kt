@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -73,7 +74,6 @@ private fun Home(go: (String) -> Unit) {
     val queue = items(Status.PLANNED, Status.ENCODING, Status.PAUSED)
     val review = items(Status.REVIEW, Status.REPLACING)
     val done = items(Status.DONE)
-    val skipped = items(Status.SKIPPED)
     val scope = rememberCoroutineScope()
     var older by remember { mutableStateOf(0) }
     var confirmPurge by remember { mutableStateOf(false) }
@@ -92,6 +92,7 @@ private fun Home(go: (String) -> Unit) {
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Title("Archivist")
+        Status()
         val kept = done.filter { it.backup != null }
         Text("Freed so far: ${size(done.filter { it.backup == null }.sumOf { it.size - it.outputSize })}")
         if (kept.isNotEmpty()) {
@@ -107,7 +108,6 @@ private fun Home(go: (String) -> Unit) {
         OutlinedButton(onClick = { go("tonight") }, modifier = Modifier.fillMaxWidth()) {
             Text("Tonight from ${Settings(context).plugInTime}: ${queue.count { !it.urgent && it.status != Status.PAUSED }} waiting")
         }
-        skipped.lastOrNull()?.let { Text("Last skipped: ${it.name}. ${it.note}", style = MaterialTheme.typography.bodySmall) }
         if (older > 0) TextButton(onClick = { go("older") }) { Text("$older older videos could be compressed") }
         HorizontalDivider()
         TextButton(onClick = { go("library") }) { Text("Library") }
@@ -129,6 +129,48 @@ private fun Home(go: (String) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmPurge = false }) { Text("Keep them") } },
         )
+    }
+}
+
+/** What is happening right now, or how the last video ended. */
+@Composable
+private fun Status() {
+    val context = LocalContext.current
+    val running by NightWorker.running.collectAsState()
+    val waiting = items(Status.PLANNED, Status.ENCODING)
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val active = running
+    if (!context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+        Text("Notifications are off, so you will not see progress, the evening plan or the morning review.", color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = {
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }) { Text("Turn on notifications") }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (active != null) {
+                Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now), style = MaterialTheme.typography.titleMedium)
+                Text(active.name, style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(progress = { active.done }, modifier = Modifier.fillMaxWidth())
+            } else {
+                val title = when {
+                    waiting.any { it.urgent } -> "Starting…"
+                    waiting.isNotEmpty() -> "Waiting until the phone is charging and left alone"
+                    else -> "Nothing is being compressed"
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall) }
+            }
+        }
     }
 }
 

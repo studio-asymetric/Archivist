@@ -15,13 +15,13 @@ const val ORIGINALS_FOLDER = "Movies/Archivist Originals/"
 /** A video as the gallery knows it. */
 data class Video(
     val uri: Uri, val name: String, val folder: String, val size: Long, val durationMs: Long,
-    val width: Int, val height: Int, val created: Long, val modified: Long, val supported: Boolean,
+    val width: Int, val height: Int, val created: Long, val modified: Long, val supported: Boolean, val hdr: Boolean = false,
 ) {
     val bitrate = Rules.bitrate(size, durationMs)
 }
 
 /** What the file itself says, beyond what the gallery knows. */
-data class Probe(val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int)
+data class Probe(val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int, val hlg: Boolean = false)
 
 object Media {
     fun permissions(): Array<String> = buildList {
@@ -107,6 +107,7 @@ object Media {
             MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.Video.VideoColumns.COLOR_TRANSFER,
         )
         return context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, null, null, null)
             ?.use { c ->
@@ -122,6 +123,7 @@ object Media {
                                 created = if (c.getLong(11) > 0) c.getLong(11) / 1000 else c.getLong(7),
                                 modified = c.getLong(8),
                                 supported = c.getString(10) == "video/mp4" || c.getString(10) == "video/quicktime",
+                                hdr = c.getInt(12) == MediaFormat.COLOR_TRANSFER_HLG || c.getInt(12) == MediaFormat.COLOR_TRANSFER_ST2084,
                             ),
                         )
                     }
@@ -154,6 +156,7 @@ object Media {
             var fps = 0f
             var audio = 0
             var hdr = false
+            var hlg = false
             var duration = 0L
             var width = 0
             var height = 0
@@ -172,11 +175,12 @@ object Media {
                             .getOrElse { f.getFloat(MediaFormat.KEY_FRAME_RATE) }
                     }
                     val transfer = if (f.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0
-                    hdr = mime == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION ||
-                        transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG
+                    // HLG, what Pixel phones record, can be kept. The other kinds carry extra data that would be lost.
+                    hdr = mime == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION || transfer == MediaFormat.COLOR_TRANSFER_ST2084
+                    hlg = !hdr && transfer == MediaFormat.COLOR_TRANSFER_HLG
                 }
             }
-            return Probe(fps, audio, hdr, duration, width, height)
+            return Probe(fps, audio, hdr, duration, width, height, hlg)
         } finally {
             extractor.release()
         }

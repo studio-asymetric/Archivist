@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.text.format.Formatter
 
 object Notifications {
@@ -74,6 +75,42 @@ object Notifications {
     fun working(context: Context, text: String): Notification {
         manager(context)
         return builder(context, "work").setContentTitle("Compressing videos").setContentText(text).setOngoing(true).build()
+    }
+
+    /** A progress bar in the notification shade, updated while a video is compressed. */
+    fun progress(context: Context, running: Running, startedByUser: Boolean) {
+        manager(context)
+        val builder = builder(context, "work")
+            .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()))
+            .setContentText(listOfNotNull(running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" }).joinToString(" · "))
+            .addAction(action(context, "Pause", Scheduler.broadcast(context, Scheduler.PAUSE)))
+            .addAction(action(context, "Stop", Scheduler.broadcast(context, Scheduler.STOP)))
+            .setProgress(100, (running.done * 100).toInt(), false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open(context, "queue"))
+        // Android 16's "Live Update", also shown in the status bar. Google reserves it for work the user started.
+        if (startedByUser && Build.VERSION.SDK_INT >= 36) {
+            builder.extras.putBoolean("android.requestPromotedOngoing", true)
+            builder.setShortCriticalText("${(running.done * 100).toInt()} %")
+        }
+        manager(context).notify(WORKING, builder.build())
+    }
+
+    fun cancelProgress(context: Context) = manager(context).cancel(WORKING)
+
+    fun result(context: Context, item: Item, text: String) {
+        val done = text.startsWith("Ready")
+        manager(context).notify(
+            100 + item.id.toInt(),
+            builder(context, "ask")
+                .setContentTitle(item.name)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open(context, if (done) "review" else "history"))
+                .setAutoCancel(true)
+                .build(),
+        )
     }
 
     fun cancelEvening(context: Context) = manager(context).cancel(EVENING)

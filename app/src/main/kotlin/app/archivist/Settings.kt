@@ -58,6 +58,11 @@ class Settings(context: Context) {
 
     fun spec(software: Boolean) = Spec(software, effort, crf, quality.bitrateAt1080p60, shortSide)
 
+    /** How the most recent video ended, shown in the app. */
+    var lastResult: String?
+        get() = prefs.getString("lastResult", null)
+        set(value) = prefs.edit().putString("lastResult", value).apply()
+
     var threshold: Int
         get() = prefs.getInt("threshold", 16_000_000)
         set(v) = prefs.edit().putInt("threshold", v).apply()

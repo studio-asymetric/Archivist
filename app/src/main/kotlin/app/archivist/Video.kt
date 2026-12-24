@@ -1,6 +1,8 @@
 package app.archivist
 
 import android.content.Context
+import android.graphics.ImageFormat
+import android.os.Build
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaExtractor
@@ -28,9 +30,12 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -91,10 +96,13 @@ private fun MediaFormat.int(key: String, fallback: Int) = if (containsKey(key)) 
 
 /** x265 on the processor. Decodes [startUs, endUs) and writes the encoded frames to [target]. */
 object SoftwareEncoder {
-    /** Returns the number of frames encoded. [pause] is called between frames, to wait out heat. */
+    /**
+     * Returns the number of frames encoded. [frame] is called after each with its time, to show
+     * progress and wait out heat. [hlg] keeps HDR: 10-bit all the way through.
+     */
     suspend fun section(
         context: Context, source: Uri, target: File, spec: Spec, fps: Int,
-        startUs: Long, endUs: Long, pause: suspend () -> Unit,
+        startUs: Long, endUs: Long, hlg: Boolean = false, frame: suspend (Long) -> Unit,
     ): Int {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
@@ -103,7 +111,11 @@ object SoftwareEncoder {
         try {
             extractor.setDataSource(context, source, null)
             val input = extractor.selectFirst("video/") ?: throw Skip("No picture in this file")
-            input.setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatYUV420Flexible)
+            if (hlg && Build.VERSION.SDK_INT < 33) throw Skip("HDR needs Android 13 or newer with the software encoder")
+            input.setInteger(
+                MediaFormat.KEY_COLOR_FORMAT,
+                if (hlg) CodecCapabilities.COLOR_FormatYUVP010 else CodecCapabilities.COLOR_FormatYUV420Flexible,
+            )
             // The rotation is kept as a note in the file, so the decoder must not turn the picture itself.
             input.setInteger(MediaFormat.KEY_ROTATION, 0)
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
@@ -139,6 +151,7 @@ object SoftwareEncoder {
                 val time = info.presentationTimeUs
                 if (info.size > 0 && time >= startUs && time < endUs) {
                     val image = codec.getOutputImage(o) ?: throw Skip("This phone's video decoder cannot be read")
+                    if (hlg && image.format != ImageFormat.YCBCR_P010) throw Skip("This phone's video decoder cannot keep HDR")
                     val crop = image.cropRect
                     if (handle == 0L) {
                         val out = codec.outputFormat
@@ -151,7 +164,12 @@ object SoftwareEncoder {
                             MediaFormat.COLOR_STANDARD_BT2020 -> 9 to 9
                             else -> 1 to 1
                         }
-                        handle = X265.open(w, h, fps, spec.effort, spec.crf, full, primaries, 1, matrix)
+                        // Transfer 18 is HLG, 1 is ordinary video.
+                        handle = if (hlg) {
+                            X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 18, 9, depth = 10)
+                        } else {
+                            X265.open(w, h, fps, spec.effort, spec.crf, full, primaries, 1, matrix)
+                        }
                         if (handle == 0L) throw Skip("The software encoder could not start")
                         packets = Packets(target, X265.headers(handle))
                         note(target, w, h, rotationOf(context, source))
@@ -165,7 +183,7 @@ object SoftwareEncoder {
                         ),
                     )
                     frames++
-                    pause()
+                    frame(time)
                 }
                 codec.releaseOutputBuffer(o, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || time - 500_000 >= endUs) break
@@ -188,10 +206,13 @@ object HardwareEncoder {
     /** HEVC. Tests change it because the virtual phone cannot encode HEVC above 512 pixels. */
     var videoMime = MimeTypes.VIDEO_H265
 
-    suspend fun section(context: Context, source: Uri, target: File, spec: Spec, bitrate: Int, startUs: Long, endUs: Long, wholeUs: Long) {
+    suspend fun section(
+        context: Context, source: Uri, target: File, spec: Spec, bitrate: Int, startUs: Long, endUs: Long, wholeUs: Long,
+        progress: (Float) -> Unit = {},
+    ) {
         val temporary = File(target.path + ".mp4")
         try {
-            transcode(context, source, temporary, spec, bitrate, startUs, if (endUs >= wholeUs) null else endUs)
+            transcode(context, source, temporary, spec, bitrate, startUs, if (endUs >= wholeUs) null else endUs, progress)
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(temporary.path)
@@ -227,7 +248,17 @@ object HardwareEncoder {
 
     private suspend fun transcode(
         context: Context, source: Uri, target: File, spec: Spec, bitrate: Int, startUs: Long, endUs: Long?,
+        progress: (Float) -> Unit,
     ) = withContext(Dispatchers.Main) {
+        var running: Transformer? = null
+        val poll = launch {
+            val holder = ProgressHolder()
+            while (true) {
+                delay(500)
+                if (running?.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) progress(holder.progress / 100f)
+            }
+        }
+        try {
         suspendCancellableCoroutine { continuation ->
             val encoders = DefaultEncoderFactory.Builder(context)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
@@ -254,8 +285,12 @@ object HardwareEncoder {
                     }
                 })
                 .build()
+            running = transformer
             transformer.start(EditedMediaItem.Builder(item).setRemoveAudio(true).setEffects(effects).build(), target.path)
             continuation.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
+        }
+        } finally {
+            poll.cancel()
         }
     }
 }
@@ -336,11 +371,13 @@ object Joiner {
     private fun colourOf(source: MediaExtractor): ColorInfo {
         var standard = MediaFormat.COLOR_STANDARD_BT709
         var range = MediaFormat.COLOR_RANGE_LIMITED
+        var transfer = 0
         for (i in 0 until source.trackCount) {
             val f = source.getTrackFormat(i)
             if (!f.getString(MediaFormat.KEY_MIME)!!.startsWith("video/")) continue
             standard = f.int(MediaFormat.KEY_COLOR_STANDARD, standard)
             range = f.int(MediaFormat.KEY_COLOR_RANGE, range)
+            transfer = f.int(MediaFormat.KEY_COLOR_TRANSFER, transfer)
         }
         val space = when (standard) {
             MediaFormat.COLOR_STANDARD_BT601_PAL, MediaFormat.COLOR_STANDARD_BT601_NTSC -> C.COLOR_SPACE_BT601
@@ -349,7 +386,8 @@ object Joiner {
         }
         return ColorInfo.Builder().setColorSpace(space)
             .setColorRange(if (range == MediaFormat.COLOR_RANGE_FULL) C.COLOR_RANGE_FULL else C.COLOR_RANGE_LIMITED)
-            .setColorTransfer(C.COLOR_TRANSFER_SDR).build()
+            .setColorTransfer(if (transfer == MediaFormat.COLOR_TRANSFER_HLG) C.COLOR_TRANSFER_HLG else C.COLOR_TRANSFER_SDR)
+            .build()
     }
 
     /** The writer wants H.264's two parameter sets apart: cut before the second start code. */

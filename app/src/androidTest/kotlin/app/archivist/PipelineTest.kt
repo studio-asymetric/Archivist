@@ -11,6 +11,18 @@ import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.muxer.BufferInfo
+import androidx.media3.muxer.Mp4Muxer
+import androidx.media3.muxer.SeekableMuxerOutput
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import android.os.Build
+import org.junit.Assume.assumeFalse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -241,6 +253,81 @@ class PipelineTest {
         store.save(store.byId(item.id)!!.copy(status = Status.PAUSED))
         work.join()
         assertEquals(Status.PAUSED, store.byId(item.id)!!.status)
+    }
+
+    @Test fun hdr_stays_hdr_with_the_software_encoder() = runBlocking {
+        // The virtual phone's decoder crashes on 10-bit video; run this one on a real phone.
+        assumeFalse(Build.HARDWARE == "ranchu")
+        clean()
+        Settings(context).softwareAtNight = true
+        Settings(context).effort = "fast"
+        Settings(context).crf = 30
+        video = publish(makeHdrVideo(File(context.cacheDir, "hdr.mp4")))
+        Media.scan(context, since = 0)
+        val item = store.get(Status.PLANNED).single()
+        assertTrue("sample is not HDR", Media.probe(context, Media.original(context, video)).hlg)
+        val review = compressed(item)
+        val output = Uri.fromFile(File(review.output!!))
+        assertTrue("HDR was lost", Media.probe(context, output).hlg)
+        assertEquals("not 10-bit", 2, profileOf(output))
+    }
+
+    @Test fun hdr_is_never_quietly_converted_by_the_video_chip() = runBlocking {
+        clean()
+        Settings(context).softwareAtNight = false
+        HardwareEncoder.videoMime = "video/hevc"
+        video = publish(makeHdrVideo(File(context.cacheDir, "hdr.mp4")))
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        // This virtual phone may not manage 10-bit; then the video must be skipped, not converted.
+        val review = store.get(Status.REVIEW).singleOrNull()
+        if (review != null) assertTrue(Media.probe(context, Uri.fromFile(File(review.output!!))).hlg)
+        else assertEquals(1, store.get(Status.SKIPPED).size)
+    }
+
+    /** The HEVC profile written in the file: 1 is 8-bit, 2 is 10-bit. */
+    private fun profileOf(uri: Uri): Int {
+        val bytes = File(uri.path!!).readBytes()
+        val at = String(bytes, Charsets.ISO_8859_1).indexOf("hvcC")
+        return bytes[at + 5].toInt() and 0x1F
+    }
+
+    /** A short moving 10-bit HLG picture, made with x265 itself. */
+    private fun makeHdrVideo(file: File): File {
+        val w = 512
+        val h = 288
+        val y = ByteBuffer.allocateDirect(w * h * 2).order(ByteOrder.LITTLE_ENDIAN)
+        val chroma = ByteBuffer.allocateDirect(w * h / 2).order(ByteOrder.LITTLE_ENDIAN)
+        // Values sit in the upper 10 bits, as phones deliver them.
+        for (i in 0 until w * h / 4) chroma.putShort(i * 2, (512 shl 6).toShort())
+        val handle = X265.open(w, h, 30, "ultrafast", 8, 0, 9, 18, 9, depth = 10)
+        assertTrue("no 10-bit encoder", handle != 0L)
+        FileOutputStream(file).use { stream ->
+            val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(stream)).build()
+            val track = muxer.addTrack(
+                Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(w).setHeight(h)
+                    .setColorInfo(
+                        ColorInfo.Builder().setColorSpace(C.COLOR_SPACE_BT2020).setColorRange(C.COLOR_RANGE_LIMITED)
+                            .setColorTransfer(C.COLOR_TRANSFER_HLG).build(),
+                    )
+                    .setInitializationData(listOf(X265.headers(handle))).build(),
+            )
+            fun write(data: ByteArray?) {
+                if (data == null) return
+                val flags = if (X265.key(handle)) C.BUFFER_FLAG_KEY_FRAME else 0
+                muxer.writeSampleData(track, ByteBuffer.wrap(data), BufferInfo(X265.pts(handle), data.size, flags))
+            }
+            val random = java.util.Random(3)
+            val noise = IntArray(4096) { 300 + random.nextInt(300) }
+            for (frame in 0 until 90) {
+                for (i in 0 until w * h) y.putShort(i * 2, (noise[(i + frame * 13) % noise.size] shl 6).toShort())
+                write(X265.encode(handle, y, w * 2, 2, chroma, w * 2, 4, chroma, w * 2, 4, 0, 0, w, h, frame * 33_333L))
+            }
+            while (true) write(X265.flush(handle) ?: break)
+            muxer.close()
+        }
+        X265.close(handle)
+        return file
     }
 
     private fun name(uri: Uri) = context.contentResolver.query(

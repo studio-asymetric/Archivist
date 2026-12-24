@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,8 +20,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The video being compressed, how far it is, and when it started. */
-data class Running(val id: Long, val done: Float, val since: Long)
+/** The video being compressed and how far it is. [from] is where this run picked it up. */
+data class Running(val id: Long, val name: String, val done: Float, val since: Long, val from: Float = 0f, val more: Int = 0, val hot: Boolean = false) {
+    /** Null until there is enough to judge from. */
+    fun secondsLeft(now: Long): Long? =
+        if (done - from < 0.03f) null else ((now - since) * (1 - done) / (done - from)).toLong() / 1000
+
+    fun describe(now: Long): String =
+        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", about ${duration(it)} left" } ?: "")
+}
 
 /**
  * Works through the queue, for the night or for "compress now". Android stops it when the phone
@@ -40,7 +48,8 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 compressOne(context, store, item)
             }
         } finally {
-            if (store.get(Status.REVIEW).isNotEmpty()) Scheduler.morningReview(context)
+            // "Compress now" reports each video by itself, right away.
+            if (!urgentOnly && store.get(Status.REVIEW).isNotEmpty()) Scheduler.morningReview(context)
         }
         return Result.success()
     }
@@ -65,6 +74,14 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     companion object {
         const val URGENT = "urgent"
+
+        private fun format(context: Context, bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
+
+        /** Says in the app, and for "compress now" also in a notification, how a video ended. */
+        private fun report(context: Context, item: Item, text: String) {
+            Settings(context).lastResult = "${item.name}: $text"
+            if (item.urgent) Notifications.result(context, item, text)
+        }
         val running = MutableStateFlow<Running?>(null)
         private val oneAtATime = Mutex()
 
@@ -79,7 +96,9 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             if (item == null || (item.status != Status.PLANNED && item.status != Status.ENCODING)) return@withLock
             store.save(item.copy(status = Status.ENCODING))
             val began = System.currentTimeMillis()
-            running.value = Running(item.id, 0f, began)
+            var from = -1f
+            running.value = Running(item.id, item.name, 0f, began)
+            Notifications.progress(context, running.value!!, item.urgent)
             try {
                 coroutineScope {
                     // Pausing or removing the video in the app stops the work on it.
@@ -88,11 +107,26 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                             if (store.byId(item.id)?.status != Status.ENCODING) this@coroutineScope.cancel()
                         }
                     }
-                    val file = withContext(Dispatchers.Default) {
-                        Encoder.compress(context, item, specFor(context, item)) { running.value = Running(item.id, it, began) }
+                    val reporter = launch {
+                        while (true) {
+                            delay(1000)
+                            running.value?.let {
+                                val more = store.get(Status.PLANNED).count { other -> other.urgent || !item.urgent }
+                                Notifications.progress(context, it.copy(more = more, hot = Encoder.hot), item.urgent)
+                            }
+                        }
                     }
+                    val file = withContext(Dispatchers.Default) {
+                        Encoder.compress(context, item, specFor(context, item)) {
+                            // Finished sections are skipped at once; the estimate counts from there.
+                            if (from < 0 || it - from > 0 && running.value?.done == 0f) from = it
+                            running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f))
+                        }
+                    }
+                    reporter.cancel()
                     watcher.cancel()
                     store.save(item.copy(status = Status.REVIEW, output = file.path, outputSize = file.length(), note = null))
+                    report(context, item, "Ready to check: ${format(context, item.size)} became ${format(context, file.length())}")
                 }
             } catch (e: CancellationException) {
                 // Still marked as encoding means Android stopped us, not the user.
@@ -100,11 +134,14 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 kotlin.coroutines.coroutineContext.ensureActive()
             } catch (e: Skip) {
                 store.save(item.copy(status = Status.SKIPPED, note = e.message))
+                report(context, item, "Not compressed. ${e.message}")
             } catch (e: Exception) {
                 Log.e("Archivist", "Could not compress ${item.name}", e)
                 store.save(item.copy(status = Status.SKIPPED, note = "Could not be compressed on this phone"))
+                report(context, item, "Could not be compressed on this phone")
             } finally {
                 running.value = null
+                Notifications.cancelProgress(context)
             }
         }
     }

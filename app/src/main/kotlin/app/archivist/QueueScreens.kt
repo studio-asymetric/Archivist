@@ -15,8 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun Tonight() {
@@ -101,7 +99,10 @@ fun Queue() {
     }
     Column {
         Title("Queue")
-        if (queue.isEmpty()) Text("Nothing is waiting. Pick videos in the Library.")
+        if (queue.isEmpty()) {
+            Text("Nothing is waiting. Pick videos in the Library.")
+            Settings(context).lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
+        }
         LazyColumn(Modifier.weight(1f)) {
             items(queue.size, key = { queue[it].id }) { index ->
                 val item = queue[index]
@@ -110,9 +111,9 @@ fun Queue() {
                     Text(item.name, style = MaterialTheme.typography.titleSmall)
                     val state = when {
                         item.status == Status.PAUSED -> "Paused"
-                        active != null -> "Compressing, ${(active.done * 100).toInt()} %" + finish(active, now)
-                        item.urgent -> "Now"
-                        else -> "Tonight"
+                        active != null -> "Compressing, ${active.describe(now)}"
+                        item.urgent -> "Starting…"
+                        else -> "Tonight, once charging and left alone"
                     }
                     Text("$state · ${size(item.size)}")
                     active?.let { LinearProgressIndicator(progress = { it.done }, modifier = Modifier.fillMaxWidth()) }
@@ -136,12 +137,6 @@ fun Queue() {
             }
         }
     }
-}
-
-private fun finish(running: Running, now: Long): String {
-    if (running.done < 0.03f) return ""
-    val end = now + ((now - running.since) * (1 - running.done) / running.done).toLong()
-    return ", done around ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(end))}"
 }
 
 private enum class Sort(val label: String) { RATE("Size per second (bitrate)"), SIZE("File size"), DATE("Date") }
@@ -212,6 +207,7 @@ fun Library(worthwhileOnly: Boolean, queued: () -> Unit) {
                                 "${size(video.size)} · ${video.durationMs / 60_000}:%02d · %.1f MB per second".format(
                                     video.durationMs / 1000 % 60, video.bitrate / 8e6,
                                 ),
+                                "HDR".takeIf { video.hdr },
                                 badge,
                                 predictions[video.uri],
                                 "format not supported".takeIf { !video.supported },

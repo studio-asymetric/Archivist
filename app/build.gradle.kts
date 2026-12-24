@@ -9,6 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "app.archivist"
+        // -PidSuffix=.check builds a separate copy, to test on a real phone without touching the installed app.
+        applicationIdSuffix = providers.gradleProperty("idSuffix").orNull
         minSdk = 30
         targetSdk = 37
         versionCode = 1

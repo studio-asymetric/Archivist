@@ -38,7 +38,7 @@ object Predictor {
             for (start in starts) {
                 if (spec.software) {
                     val fps = probe.fps.roundToInt().coerceIn(1, 120).takeIf { probe.fps > 0 } ?: 30
-                    SoftwareEncoder.section(context, source, sample, spec, fps, start, start + length) {}
+                    SoftwareEncoder.section(context, source, sample, spec, fps, start, start + length, probe.hlg) {}
                 } else {
                     val (w, h) = spec.outputSize(probe.width, probe.height)
                     val bitrate = Rules.scaled(spec.hardwareBitrate, w, h, probe.fps)

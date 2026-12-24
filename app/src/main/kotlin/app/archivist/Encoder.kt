@@ -22,6 +22,9 @@ object Encoder {
     /** Tests shorten this. */
     var sectionUs = 10_000_000L
 
+    /** True while waiting for the phone to cool. */
+    @Volatile var hot = false
+
     fun outputDir(context: Context) = File(context.filesDir, "compressed").apply { mkdirs() }
 
     private fun workDir(context: Context, item: Item, spec: Spec) =
@@ -30,8 +33,13 @@ object Encoder {
     /** Waits while the phone is too hot, judged by Android and by the battery's temperature. */
     suspend fun coolDown(context: Context) {
         val power = context.getSystemService(PowerManager::class.java)
-        while (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemperature(context) >= 420) {
-            delay(30_000)
+        try {
+            while (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemperature(context) >= 420) {
+                hot = true
+                delay(30_000)
+            }
+        } finally {
+            hot = false
         }
     }
 
@@ -51,7 +59,7 @@ object Encoder {
     suspend fun compress(context: Context, item: Item, spec: Spec, progress: (Float) -> Unit = {}): File {
         val source = Media.original(context, item.uri)
         val before = Media.probe(context, source)
-        if (before.hdr) throw Skip("HDR video, left as it is so the colours are not damaged")
+        if (before.hdr) throw Skip("HDR10 or Dolby Vision, left as it is so nothing of the picture is lost")
         if (before.fps > 100) throw Skip("Slow motion, left as it is")
         if (before.audioTracks > 1) throw Skip("Has several sound tracks, which would be lost")
         if (!spec.software &&
@@ -87,11 +95,17 @@ object Encoder {
             if (spec.software) {
                 val began = SystemClock.elapsedRealtime()
                 val fps = before.fps.roundToInt().coerceIn(1, 120).takeIf { before.fps > 0 } ?: 30
-                val frames = SoftwareEncoder.section(context, source, temporary, spec, fps, start, end) { coolDown(context) }
+                val frames = SoftwareEncoder.section(context, source, temporary, spec, fps, start, end, before.hlg) {
+                    progress((it.toFloat() / wholeUs).coerceIn(0f, 1f))
+                    coolDown(context)
+                }
                 if (frames == 0) throw Skip("Part of the video could not be read")
                 measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began)
             } else {
-                HardwareEncoder.section(context, source, temporary, spec, hardwareBitrate(spec, before), start, minOf(end, wholeUs), wholeUs)
+                val until = minOf(end, wholeUs)
+                HardwareEncoder.section(context, source, temporary, spec, hardwareBitrate(spec, before), start, until, wholeUs) {
+                    progress(((start + it * (until - start)) / wholeUs).coerceIn(0f, 1f))
+                }
             }
             if (!temporary.renameTo(section)) throw Skip("Could not save the result")
         }
@@ -125,6 +139,7 @@ object Encoder {
             throw Skip("The result had a different length")
         }
         if (before.audioTracks > 0 && after.audioTracks == 0) throw Skip("The result lost its sound")
+        if (before.hlg && !after.hlg) throw Skip("The result would have lost HDR")
         val (w, h) = spec.outputSize(before.width, before.height)
         if (abs(minOf(after.width, after.height) - minOf(w, h)) > 2 || abs(maxOf(after.width, after.height) - maxOf(w, h)) > 2) {
             throw Skip("This phone cannot compress this picture size")

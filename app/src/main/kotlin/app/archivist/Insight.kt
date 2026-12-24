@@ -154,7 +154,11 @@ object Benchmark {
             v.put(i, 128.toByte())
         }
         val random = java.util.Random(1)
-        val noise = ByteArray(width * 2) { (128 + random.nextInt(24)).toByte() }
+        // Camera pictures are detail that moves plus noise that is new in every frame. A picture
+        // that only slides sideways is far too easy and made phones look three times faster.
+        val detail = IntArray(width * 2) { 90 + random.nextInt(50) + (it / 40 % 2) * 30 }
+        val grain = IntArray(1 shl 16) { (random.nextGaussian() * 4).toInt() }
+        val line = ByteArray(width)
         for (effort in tested) {
             step(effort)
             val handle = X265.open(width, height, 30, effort, settings.crf, 0, 1, 1, 1)
@@ -165,8 +169,11 @@ object Benchmark {
                 while (frames < 120 && SystemClock.elapsedRealtime() - began < secondsPerStep * 1000L) {
                     coroutineContext.ensureActive()
                     for (row in 0 until height) {
+                        val from = (row / 8 * 24 + frames * 7) % width
+                        val at = random.nextInt(grain.size - width)
+                        for (x in 0 until width) line[x] = (detail[from + x] + grain[at + x]).toByte()
                         y.position(row * width)
-                        y.put(noise, (row * 3 + frames * 7) % width, width)
+                        y.put(line)
                     }
                     X265.encode(handle, y, width, 1, u, width / 2, 1, v, width / 2, 1, 0, 0, width, height, frames.toLong())
                     frames++

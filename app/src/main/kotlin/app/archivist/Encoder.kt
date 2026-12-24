@@ -144,7 +144,10 @@ object Encoder {
         if (abs(minOf(after.width, after.height) - minOf(w, h)) > 2 || abs(maxOf(after.width, after.height) - maxOf(w, h)) > 2) {
             throw Skip("This phone cannot compress this picture size")
         }
-        if (!Rules.savesEnough(item.size, file.length())) throw Skip("Result was not at least 20 % smaller")
+        if (!Rules.savesEnough(item.size, file.length())) {
+            val size = { bytes: Long -> Formatter.formatShortFileSize(context, bytes) }
+            throw Skip("Result was not at least 20 % smaller: ${size(item.size)} would only become ${size(file.length())}")
+        }
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(file.path)

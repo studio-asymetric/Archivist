@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.ImageFormat
 import android.os.Build
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -261,7 +262,14 @@ object HardwareEncoder {
         try {
         suspendCancellableCoroutine { continuation ->
             val encoders = DefaultEncoderFactory.Builder(context)
-                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                // Constant bitrate: in the usual variable mode Android raises low targets to its own quality
+                // floor (on the Pixel 9 about 15 Mbit/s for 1080p, whatever was asked for).
+                .setRequestedVideoEncoderSettings(
+                    VideoEncoderSettings.Builder()
+                        .setBitrate(bitrate)
+                        .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                        .build(),
+                )
                 .setEnableFallback(true)
                 .build()
             val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startUs / 1000)

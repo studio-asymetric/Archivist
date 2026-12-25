@@ -106,8 +106,8 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 AnimatedContent(
                                     screen, Modifier.fillMaxSize(),
-                                    // The new page arrives at once, rising a little; the old one is out of its way.
-                                    transitionSpec = { fadeIn(quick(180)) + slideInVertically(quick(240)) { it / 50 } togetherWith fadeOut(quick(70)) },
+                                    // The new page arrives at once, without moving; the old one is out of its way.
+                                    transitionSpec = { fadeIn(quick(180)) togetherWith fadeOut(quick(70)) },
                                     contentKey = { if (it == "tonight") "queue" else it }, label = "page",
                                 ) { page ->
                                     // Each page keeps its own room at the top while it fades, so nothing shifts.

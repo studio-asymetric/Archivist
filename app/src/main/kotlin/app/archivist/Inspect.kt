@@ -39,6 +39,7 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** One video being worked on: what is happening, the parts already made, and what can be done. */
 @Composable
@@ -286,8 +287,11 @@ private fun playable(context: Context, item: Item): Parts? {
 
 private const val FRAMES = 8
 
+/** A short video gets fewer pictures, one for about every three seconds, or they all look the same. */
+private fun pictures(durationMs: Long) = (durationMs / 3000f).roundToInt().coerceIn(2, FRAMES)
+
 /**
- * The whole video in [FRAMES] pictures. Those already compressed show a frame from the result; the
+ * The whole video in up to [FRAMES] pictures. Those already compressed show a frame from the result; the
  * one being worked on moves. Each picture is read once, from a single key frame, so it costs the
  * compression next to nothing.
  */
@@ -295,10 +299,11 @@ private const val FRAMES = 8
 private fun Filmstrip(item: Item, parts: Parts, working: Boolean, pick: (Long) -> Unit) {
     val frames = remember { mutableStateMapOf<Int, ImageBitmap>() }
     val doneMs = minOf(parts.files.size * parts.lengthMs, item.durationMs)
-    val step = item.durationMs / FRAMES
+    val count = pictures(item.durationMs)
+    val step = item.durationMs / count
     LaunchedEffect(parts.files.size) {
         withContext(Dispatchers.IO) {
-            for (i in 0 until FRAMES) {
+            for (i in 0 until count) {
                 val at = i * step + step / 2
                 if (i in frames || at >= doneMs) continue
                 val file = parts.files.getOrNull((at / parts.lengthMs).toInt()) ?: continue
@@ -309,11 +314,11 @@ private fun Filmstrip(item: Item, parts: Parts, working: Boolean, pick: (Long) -
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (i in 0 until FRAMES) {
+        for (i in 0 until count) {
             val picture = frames[i]
             val current = picture == null && i * step <= doneMs && doneMs < (i + 1) * step + step / 2
             Box(
-                Modifier.weight(1f).aspectRatio(0.6f).clip(RoundedCornerShape(6.dp))
+                Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(6.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .clickable(enabled = picture != null, onClickLabel = "Show this moment") { pick(i * step + step / 2) },
             ) {

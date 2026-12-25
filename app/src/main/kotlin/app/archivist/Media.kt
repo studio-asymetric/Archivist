@@ -63,7 +63,7 @@ object Media {
         if ("video" in uri.pathSegments && canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
 
     /** Older videos stop being added while this many results wait to be checked. */
-    private const val ENOUGH_WAITING = 20
+    const val ENOUGH_WAITING = 20
 
     /** Looks for new videos above the threshold and adds them to the plan. */
     fun scan(context: Context, since: Long = Settings(context).let { if (it.onlyNew) it.since else 0 }) {

@@ -153,12 +153,13 @@ fun Queue(review: () -> Unit) {
         looked++
         onPauseOrDispose { }
     }
-    val later by produceState(emptyList<Item>(), looked, queue.map { it.id }, unchecked.size, removed?.id) {
+    val plan by produceState<NightPlan?>(null, looked, queue.map { listOf(it.id, it.status, it.urgent, it.spec) }, unchecked.size, removed?.id) {
         value = withContext(Dispatchers.IO) {
             Media.scan(context)
-            Media.upcoming(context, 5)
+            NightPlan.of(context)
         }
     }
+    val later = plan?.later.orEmpty()
     var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
     inspecting?.let { Inspect(it) { inspecting = null } }
     // A waiting video opens like it does under Videos.
@@ -374,6 +375,15 @@ fun Queue(review: () -> Unit) {
                     is Line.Night -> Column(Modifier.animateItem().padding(top = 8.dp)) {
                         val tonight = queue.filter { section(it) == Section.TONIGHT && it.status == Status.PLANNED }
                         Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
+                        plan?.let { p ->
+                            val over = p.own.size - p.fits
+                            val text = when {
+                                p.work == null -> null
+                                over > 0 -> "More than fits before ${p.until}: the last ${if (over == 1) "one carries" else "$over carry"} on the next night."
+                                else -> "The whole night is ${duration(p.work)} of work, with room for ${duration(p.room)} before ${p.until}."
+                            }
+                            if (text != null) Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                        }
                         if (settings.softwareAtNight) {
                             Chips(listOf<Pair<String?, String>>(null to "Usual (${settings.effort.replaceFirstChar { it.uppercase() }})") + EFFORTS.map { it to it }, effort, Modifier.edgeToEdge(), EDGE) { picked ->
                                 effort = picked
@@ -500,10 +510,14 @@ fun Queue(review: () -> Unit) {
                     Column(Modifier.animateItem()) {
                         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (queue.isEmpty()) "Tonight" else "After that", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(if (queue.isEmpty()) "Tonight" else if (plan?.work != null) "Also tonight" else "After that", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         }
                         Text(
-                            "Older videos from your folders, newest first" + if (queue.isEmpty()) "." else ", when the ones above are done.",
+                            when {
+                                plan?.work == null -> "Older videos from your folders, newest first" + if (queue.isEmpty()) "." else ", when the ones above are done."
+                                queue.isEmpty() -> "Older videos that should fit before ${plan?.until}, ${duration(plan?.work ?: 0)} of work."
+                                else -> "Older videos that should still fit before ${plan?.until}, when the ones above are done."
+                            },
                             Modifier.padding(start = 4.dp, bottom = 8.dp),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

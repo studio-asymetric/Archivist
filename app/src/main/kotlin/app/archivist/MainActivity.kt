@@ -224,7 +224,11 @@ private fun Home(go: (String) -> Unit) {
                 Text(if (count == 1) "Check 1 finished video" else "Check $count finished videos")
             }
         }
-        val tonight = queue.count { !it.urgent && it.status != Status.PAUSED }
+        // At once what is in the queue, then what the night should really manage.
+        val plan by produceState<NightPlan?>(null, queue.map { listOf(it.id, it.status, it.urgent, it.spec) }, review.size, older) {
+            value = withContext(Dispatchers.IO) { NightPlan.of(context) }
+        }
+        val tonight = plan?.tonight?.size ?: queue.count { !it.urgent && it.status != Status.PAUSED }
         Link(R.drawable.ic_queue, "Queue", if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
         Appearing(older.takeIf { it > 0 }) { Link(R.drawable.ic_older, "Older videos", "$it could be compressed") { go("older") } }
 

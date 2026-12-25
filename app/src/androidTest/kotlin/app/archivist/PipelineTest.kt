@@ -461,6 +461,44 @@ class PipelineTest {
         assertEquals(listOf("by hand"), store.get(Status.PLANNED).map { it.name })
     }
 
+    /** Older videos fill the night as far as this phone's speed allows. */
+    @Test fun the_night_is_planned_by_speed() = runBlocking {
+        val settings = Settings(context)
+        val since = settings.since
+        val hours = settings.plugInTime to settings.wakeTime
+        try {
+            settings.softwareAtNight = true
+            settings.olderWhenQuiet = true
+            settings.shortSide = 0
+            // A night far from now, eight hours long, wherever the clock stands.
+            settings.plugInTime = java.time.LocalTime.now().plusHours(6)
+            settings.wakeTime = settings.plugInTime.plusHours(8)
+            settings.since = System.currentTimeMillis() / 1000 + 60
+            repeat(2) { publish(makeVideo(File(context.cacheDir, "more$it.mp4"))) }
+            val frames = Media.upcoming(context, 5).first().let { it.durationMs / 1000f * it.fps * (it.width * it.height / (1920f * 1080)) }
+
+            fun atHoursEach(hours: Float): NightPlan {
+                context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit()
+                    .putFloat("real_${settings.effort}_false", frames / (hours * 3600)).commit()
+                return NightPlan.of(context)
+            }
+            // 85 % of eight hours is 6.8.
+            assertEquals(3, atHoursEach(2f).later.size)
+            assertEquals(2, atHoursEach(3f).later.size)
+            // One is begun even when it takes more than a night.
+            assertEquals(1, atHoursEach(20f).later.size)
+
+            Media.scan(context, since = 0)
+            val full = atHoursEach(3f)
+            assertEquals(listOf(3, 2, 0), listOf(full.own.size, full.fits, full.later.size))
+        } finally {
+            context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().remove("real_${settings.effort}_false").commit()
+            settings.since = since
+            settings.plugInTime = hours.first
+            settings.wakeTime = hours.second
+        }
+    }
+
     @Test fun an_interrupted_video_carries_on_from_finished_sections() = runBlocking {
         val item = software()
         Encoder.sectionUs = 1_000_000

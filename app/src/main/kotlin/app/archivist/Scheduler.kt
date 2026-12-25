@@ -172,7 +172,7 @@ object Scheduler {
         // Nothing new today: start on the older ones, so there is a night's work to announce.
         if (planned.isEmpty() && Media.older(context)) planned = store.get(Status.PLANNED).filter { !it.urgent }
         if (planned.isNotEmpty()) {
-            Notifications.evening(context, planned)
+            Notifications.evening(context, NightPlan.of(context).tonight.ifEmpty { planned })
             if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)
         }
         remind(context)

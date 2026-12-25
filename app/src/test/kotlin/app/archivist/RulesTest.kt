@@ -195,4 +195,23 @@ class RulesTest {
     @Test fun the_limit_is_said_for_each_size() {
         assertEquals("4K: 18 · 1080p: 4.5 · 720p: 2 Mbit/s", Rules.limitInWords(6_000_000))
     }
+
+    @Test fun a_night_is_filled_but_not_overfilled() {
+        val plugIn = java.time.LocalTime.of(23, 0)
+        val wake = java.time.LocalTime.of(7, 0)
+        val afternoon = java.time.LocalDateTime.of(2026, 12, 25, 15, 0)
+        assertEquals(8 * 3600L, Rules.nightSeconds(afternoon, plugIn, wake, 0))
+        // Done by 20:00, so the night is still whole; done by 1:00, two hours are gone.
+        assertEquals(8 * 3600L, Rules.nightSeconds(afternoon, plugIn, wake, 5 * 3600))
+        assertEquals(6 * 3600L, Rules.nightSeconds(afternoon, plugIn, wake, 10 * 3600))
+        assertEquals(0L, Rules.nightSeconds(afternoon, plugIn, wake, 30 * 3600))
+        // In the middle of the night only the rest counts.
+        assertEquals(4 * 3600L, Rules.nightSeconds(afternoon.withHour(3), plugIn, wake, 0))
+        // Midnight, the setting to begin with.
+        assertEquals(7 * 3600L, Rules.nightSeconds(afternoon, java.time.LocalTime.MIDNIGHT, wake, 0))
+
+        assertEquals(2, Rules.fitting(listOf(100, 200, 300), 400))
+        assertEquals(1, Rules.fitting(listOf(900, 1), 400))
+        assertEquals(0, Rules.fitting(emptyList(), 400))
+    }
 }

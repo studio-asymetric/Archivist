@@ -15,6 +15,24 @@ object Rules {
      * Minutes until the night's work may start: none from half an hour before the usual plug-in
      * time until wake-up, and otherwise however long it is until then.
      */
+    /**
+     * Seconds the coming night, or what is left of the present one, has for its own videos when
+     * [before] seconds of other work come first.
+     */
+    fun nightSeconds(now: LocalDateTime, plugIn: LocalTime, wake: LocalTime, before: Long): Long {
+        val inside = minutesUntilNight(now.toLocalTime(), plugIn, wake) == 0L
+        val start = if (inside) now else next(plugIn, now)
+        val end = next(wake, start)
+        val free = now.plusSeconds(before)
+        return java.time.Duration.between(if (free > start) free else start, end).seconds.coerceAtLeast(0)
+    }
+
+    /** How many of the first jobs are done within [room]. One is always begun, so never none of some. */
+    fun fitting(times: List<Long>, room: Long): Int {
+        var sum = 0L
+        return times.takeWhile { sum += it; sum <= room }.size.coerceAtLeast(minOf(1, times.size))
+    }
+
     fun minutesUntilNight(now: java.time.LocalTime, plugIn: java.time.LocalTime, wake: java.time.LocalTime): Long {
         val from = plugIn.minusMinutes(30)
         val inside = if (from <= wake) now >= from && now < wake else now >= from || now < wake

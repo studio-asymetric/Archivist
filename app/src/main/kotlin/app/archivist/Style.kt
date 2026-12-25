@@ -75,16 +75,17 @@ fun Modifier.dots(): Modifier {
 /**
  * Slow grainy waves of light: the sign that the phone is working on something. After the "light
  * field" of Studio Asymetric's apps, in this app's purple. Older Android versions get a still
- * gradient. Draws only while the screen is in front.
+ * gradient. [seed] gives every video its own. Draws only while the screen is in front, and only
+ * once when [moving] is false.
  */
 @Composable
-fun WorkingField(modifier: Modifier = Modifier, seed: Float = 17.8f) {
+fun WorkingField(modifier: Modifier = Modifier, seed: Float = 17.8f, moving: Boolean = true) {
     val colours = if (isSystemInDarkTheme()) {
         listOf(Color(0xFF000000), Color(0xFF08041A), Color(0xFF1D0E48), Color(0xFF4520A0), Color(0xFF9468F5))
     } else {
         listOf(Color(0xFFF7F5FC), Color(0xFFEDE7FB), Color(0xFFD2C1F7), Color(0xFFA582F0), Color(0xFF6A2BE0))
     }
-    if (Build.VERSION.SDK_INT >= 33) Waves(modifier, seed, colours)
+    if (Build.VERSION.SDK_INT >= 33) Waves(modifier, seed, moving, colours)
     else Box(modifier.background(Brush.linearGradient(colours.drop(1))))
 }
 
@@ -111,13 +112,14 @@ private fun clock(): State<Float> {
 
 @RequiresApi(33)
 @Composable
-private fun Waves(modifier: Modifier, seed: Float, colours: List<Color>) {
+private fun Waves(modifier: Modifier, seed: Float, moving: Boolean, colours: List<Color>) {
     val shader = remember { RuntimeShader(FIELD) }
     val brush = remember { ShaderBrush(shader) }
-    val time by clock()
+    // Still ones never start the clock.
+    val time = if (moving) clock() else null
     Canvas(modifier) {
         shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("time", time)
+        shader.setFloatUniform("time", time?.value ?: 3f)
         shader.setFloatUniform("seed", seed)
         colours.forEachIndexed { i, c -> shader.setFloatUniform("c$i", c.red, c.green, c.blue) }
         drawRect(brush)
@@ -181,13 +183,81 @@ half4 main(float2 at) {
 }
 """
 
-/** Three glowing dots that turn, line up, huddle and part again. */
+/**
+ * A glowing dot that wanders over the picture and uncovers where each block of it moved from,
+ * as the encoder finds out. [seed] gives every video its own path.
+ */
 @Composable
-fun WorkingDots(modifier: Modifier = Modifier) {
+fun WorkingDots(modifier: Modifier = Modifier, seed: Float = 17f) {
+    if (Build.VERSION.SDK_INT >= 33) Movement(modifier, seed) else PlainDots(modifier)
+}
+
+@RequiresApi(33)
+@Composable
+private fun Movement(modifier: Modifier, seed: Float) {
+    val shader = remember { RuntimeShader(MOVEMENT) }
+    val brush = remember { ShaderBrush(shader) }
+    val time by clock()
+    Canvas(modifier) {
+        shader.setFloatUniform("size", size.width, size.height)
+        shader.setFloatUniform("time", time + seed * 0.7f)
+        shader.setFloatUniform("seed", seed)
+        shader.setFloatUniform("cell", (if (size.height < 100.dp.toPx()) 9.dp else 14.dp).toPx())
+        drawRect(brush)
+    }
+}
+
+/** Only the arrows and the dot; everything else lets the background through. */
+private const val MOVEMENT = """
+uniform float2 size;
+uniform float time, seed, cell;
+
+float seg(float2 p, float2 a, float2 b) {
+    float2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+float2 path(float t, float2 grid) {
+    return grid * (0.5 + float2(0.38 * sin(t * 0.55 + seed), 0.30 * sin(t * 0.83 + seed * 2.0)));
+}
+
+half4 main(float2 at) {
+    float2 p = at / cell, grid = size / cell;
+    float2 c = floor(p), f = fract(p);
+    float reach = max(2.6, min(grid.x, grid.y) * 0.34);
+    float lit = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float k = float(i) / 16.0;
+        float d = length(c + 0.5 - path(time - float(i) * 0.14, grid));
+        lit = max(lit, (1.0 - smoothstep(reach * 0.25, reach * (1.0 - 0.5 * k), d)) * (1.0 - k));
+    }
+    float angle = sin(c.x * 0.23 + seed) + cos(c.y * 0.31 + seed * 1.7) + time * 0.15;
+    float2 way = float2(cos(angle), sin(angle));
+    float2 from = 0.5 - way * 0.3 * lit, to = 0.5 + way * 0.3 * lit;
+    float seen = smoothstep(0.0, 0.35, lit);
+    float stroke = min(seg(f, from, to), length(f - to) - 0.05);
+    // White, on a soft shadow so it reads on the pale parts of the background too.
+    float shade = (1.0 - smoothstep(0.05, 0.22, stroke)) * seen * 0.55;
+    float ink = (1.0 - smoothstep(0.04, 0.09, stroke)) * seen;
+
+    float2 middle = path(time, grid);
+    float near = length(p - middle);
+    shade = max(shade, (1.0 - smoothstep(0.3, 1.3, near)) * 0.6);
+    ink = max(ink, 1.0 - smoothstep(0.34, 0.44, near));
+
+    float3 purple = float3(0.22, 0.06, 0.55);
+    float alpha = ink + shade * (1.0 - ink);
+    return half4(float3(ink) + purple * shade * (1.0 - ink), alpha);
+}
+"""
+
+/** The same dots standing still in one spot, for Android before 13. */
+@Composable
+private fun PlainDots(modifier: Modifier) {
     val loop = rememberInfiniteTransition(label = "dots")
     val turn by loop.animateFloat(0f, 360f, infiniteRepeatable(tween(12_000, easing = LinearEasing)), label = "turn")
     val step by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(3_600, easing = LinearEasing)), label = "step")
-    Canvas(modifier.size(32.dp)) {
+    Canvas(modifier.wrapContentSize().size(32.dp)) {
         val triangle = listOf(Offset(0f, -7f), Offset(6f, 4f), Offset(-6f, 4f))
         val row = listOf(Offset(0f, 0f), Offset(9f, 0f), Offset(-9f, 0f))
         val huddle = triangle.map { it * 0.35f }
@@ -209,13 +279,13 @@ fun WorkingDots(modifier: Modifier = Modifier) {
 }
 
 /**
- * Laid over the picture of a video that is on its way: with dots for the one being compressed,
- * fainter and without them for those that follow right after. Videos waiting for the night have none.
+ * Laid over the picture of a video that is on its way: moving, with dots, for the one being
+ * compressed, still and fainter for those that follow right after. Videos waiting for the night have none.
  */
 @Composable
-fun Working(modifier: Modifier = Modifier, now: Boolean = true, dots: Boolean = now) = Box(modifier, contentAlignment = Alignment.Center) {
-    WorkingField(Modifier.matchParentSize().alpha(if (now) 0.85f else 0.6f))
-    if (dots) WorkingDots()
+fun Working(modifier: Modifier = Modifier, now: Boolean = true, seed: Float = 17.8f) = Box(modifier, contentAlignment = Alignment.Center) {
+    WorkingField(Modifier.matchParentSize().alpha(if (now) 0.85f else 0.6f), seed, moving = now)
+    if (now) WorkingDots(Modifier.matchParentSize(), seed)
 }
 
 /** What the page looks like, so the dock can show it blurred behind itself, like frosted glass. */

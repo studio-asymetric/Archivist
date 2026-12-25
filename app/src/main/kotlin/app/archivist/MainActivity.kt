@@ -304,8 +304,8 @@ private fun Status() {
                 // The waves run while something is being compressed.
                 if (state == "working") {
                     Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
-                        WorkingField(Modifier.matchParentSize())
-                        WorkingDots()
+                        WorkingField(Modifier.matchParentSize(), seed = ((shownActive?.id ?: 17L) % 997).toFloat())
+                        WorkingDots(Modifier.matchParentSize(), seed = ((shownActive?.id ?: 17L) % 997).toFloat())
                     }
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

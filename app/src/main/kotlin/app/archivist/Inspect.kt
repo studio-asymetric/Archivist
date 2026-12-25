@@ -286,7 +286,7 @@ private fun Filmstrip(item: Item, parts: Parts, working: Boolean, pick: (Long) -
                     .clickable(enabled = picture != null, onClickLabel = "Show this moment") { pick(i * step + step / 2) },
             ) {
                 if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else if (current && working) WorkingField(Modifier.fillMaxSize(), seed = item.id.toFloat())
+                else if (current && working) Working(Modifier.fillMaxSize(), seed = (item.id % 997).toFloat())
             }
         }
     }

@@ -267,10 +267,10 @@ private fun QueuePicture(item: Item, progress: Float?) {
         Box(Modifier.fillMaxSize().padding(if (done != null) gap else 0.dp).clip(RoundedCornerShape(corner)), Alignment.Center) {
             Thumbnail(item.uri, Modifier.matchParentSize())
             if (done != null) {
-                Working(Modifier.matchParentSize(), dots = false)
+                Working(Modifier.matchParentSize(), seed = (item.id % 997).toFloat())
                 Text("${(done * 100).toInt()} %", color = Color.White, style = MaterialTheme.typography.titleSmall.copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f)))
             } else if (item.onTheWay() != null) {
-                Working(Modifier.matchParentSize(), now = false)
+                Working(Modifier.matchParentSize(), now = false, seed = (item.id % 997).toFloat())
             }
         }
     }
@@ -528,7 +528,7 @@ private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String
             Thumbnail(video.uri, Modifier.fillMaxSize())
             val working = item?.onTheWay()
             // A veil of the moving pattern over the one being compressed.
-            if (working != null) Working(Modifier.matchParentSize(), now = working)
+            if (working != null) Working(Modifier.matchParentSize(), now = working, seed = ((item?.id ?: 17L) % 997).toFloat())
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))),

@@ -103,7 +103,7 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, download
             // The same moving field as while compressing.
             Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
                 WorkingField(Modifier.matchParentSize())
-                WorkingDots()
+                WorkingDots(Modifier.matchParentSize())
             }
             Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Version ${update.version} is ready", style = MaterialTheme.typography.titleMedium)

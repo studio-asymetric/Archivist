@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
         // A change of theme builds the screen anew; stay on the same page then.
         screen = savedInstanceState?.getString("screen") ?: intent.getStringExtra("screen") ?: "home"
         val app = applicationContext
-        fileWork.launch { Replacer.recover(app); Replacer.purge(app) }
+        fileWork.launch { Replacer.recover(app); Replacer.markEarlier(app); Replacer.purge(app) }
         if (Settings(this).setupDone) {
             Scheduler.scheduleEvening(this)
             ChargeWorker.schedule(this)
@@ -216,6 +217,7 @@ private fun Home(go: (String) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current + 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NightCard()
         Status()
+        MarkEarlier()
         Appearing(review.size.takeIf { it > 0 }) { count ->
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (count == 1) "Check 1 finished video" else "Check $count finished videos")
@@ -273,6 +275,31 @@ private fun Home(go: (String) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmPurge = false }) { Text("Keep them") } },
         )
+    }
+}
+
+/** Where Android wants a yes before writing to videos: asks once for the ones compressed earlier. */
+@Composable
+private fun MarkEarlier() {
+    val context = LocalContext.current
+    val write = rememberWriteRequest()
+    var rounds by remember { mutableStateOf(0) }
+    var waiting by remember { mutableStateOf(emptyList<Item>()) }
+    // In line behind the marking that needs no asking.
+    LaunchedEffect(rounds) { waiting = fileWork.async { Replacer.unmarked(context) }.await() }
+    Appearing(waiting.size.takeIf { it > 0 }) { count ->
+        Panel {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (count == 1) "Mark 1 compressed video" else "Mark $count compressed videos", style = MaterialTheme.typography.titleMedium)
+                Text("A tiny note in each file, so Archivist never compresses it again, even after a new install.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = {
+                    write(waiting) {
+                        fileWork.launch { Replacer.markEarlier(context) }
+                        rounds++
+                    }
+                }) { Text("Mark them") }
+            }
+        }
     }
 }
 

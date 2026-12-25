@@ -78,6 +78,11 @@ class Settings(context: Context) {
         get() = prefs.getLong("remindedAt", 0)
         set(v) = prefs.edit().putLong("remindedAt", v).apply()
 
+    /** The videos compressed before there were marks have been marked. */
+    var earlierMarked: Boolean
+        get() = prefs.getBoolean("earlierMarked", false)
+        set(v) = prefs.edit().putBoolean("earlierMarked", v).apply()
+
     val nightAt: Long get() = prefs.getLong("nightAt", 0)
 
     /** How much smaller that night's videos came out, together. */

@@ -41,11 +41,14 @@ object Replacer {
             return skip(context, item, "The original was changed or removed, so nothing was replaced")
         }
 
+        // A copy made by an earlier version has no mark yet.
+        if (!Marker.has(context, Uri.fromFile(output))) Marker.add(output)
+
         val originalHash = hash(context, Media.original(context, item.uri))
         val backup = keep(context, item, Media.original(context, item.uri), originalHash)
         val journal = item.copy(
             status = Status.REPLACING, backup = backup, originalHash = originalHash,
-            newHash = output.inputStream().use(::hash), note = null,
+            newHash = output.inputStream().use { hash(it) }, note = null,
         )
         store.save(journal)
 
@@ -57,6 +60,58 @@ object Replacer {
             return
         }
         finish(context, journal)
+    }
+
+    /** Videos replaced by an earlier version, which carry no mark yet. */
+    fun unmarked(context: Context): List<Item> =
+        if (Settings(context).earlierMarked) emptyList()
+        else Store.get(context).get(Status.DONE).filter {
+            it.newHash != null && Media.stat(context, it.uri) != null && !Marker.has(context, Media.original(context, it.uri))
+        }
+
+    /**
+     * Marks the videos compressed before there were marks, once. Without Android's permission to
+     * write to them they stay as they are, to be tried again when the user allows it.
+     */
+    @Synchronized
+    fun markEarlier(context: Context) {
+        val settings = Settings(context)
+        if (settings.earlierMarked || !Media.canReadLocation(context)) return
+        var all = true
+        for (item in Store.get(context).get(Status.DONE)) {
+            runCatching { mark(context, item) }.onFailure { all = false }
+        }
+        if (all) settings.earlierMarked = true
+    }
+
+    private fun mark(context: Context, item: Item) {
+        val expected = item.newHash ?: return
+        if (Media.stat(context, item.uri) == null) return
+        val video = Media.original(context, item.uri)
+        val now = hash(context, video)
+        if (Marker.has(context, video)) {
+            // Cut off between marking and noting it down: note it now.
+            if (now != expected && hashUnmarked(context, video) == expected) {
+                Store.get(context).save(item.copy(newHash = now))
+            }
+            return
+        }
+        // Edited since by something else: not ours to write to.
+        if (now != expected) return
+        Marker.add(context, item.uri)
+        if (hashUnmarked(context, video) != expected) {
+            Marker.remove(context, item.uri)
+            error("marking did not go as expected")
+        }
+        // Kept originals are only let go while the video is what was noted down.
+        Store.get(context).save(item.copy(newHash = hash(context, video)))
+        touch(context, item)
+    }
+
+    /** The hash of a marked video without its mark. */
+    private fun hashUnmarked(context: Context, video: Uri): String {
+        val size = context.contentResolver.openFileDescriptor(video, "r")!!.use { it.statSize }
+        return context.contentResolver.openInputStream(video)!!.use { hash(it, size - Marker.length) }
     }
 
     /** After a crash or empty battery in the middle of [replace] or [restore]. */
@@ -255,15 +310,17 @@ object Replacer {
         }
     }
 
-    fun hash(context: Context, uri: Uri): String = context.contentResolver.openInputStream(uri)!!.use(::hash)
+    fun hash(context: Context, uri: Uri): String = context.contentResolver.openInputStream(uri)!!.use { hash(it) }
 
-    private fun hash(input: InputStream): String {
+    private fun hash(input: InputStream, length: Long = Long.MAX_VALUE): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(1 shl 20)
-        while (true) {
-            val n = input.read(buffer)
+        var left = length
+        while (left > 0) {
+            val n = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
             if (n < 0) break
             digest.update(buffer, 0, n)
+            left -= n
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }

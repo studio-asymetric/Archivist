@@ -12,8 +12,33 @@ import java.io.FileInputStream
 object Marker {
     private val TEXT = "archivist-compressed".toByteArray()
     private val BOX = byteArrayOf(0, 0, 0, (8 + TEXT.size).toByte()) + "free".toByteArray() + TEXT
+    val length = BOX.size
 
     fun add(file: File) = file.appendBytes(BOX)
+
+    /**
+     * Marks a video already on the phone, by adding to its end. Needs write permission. Nothing
+     * before the end is touched, and a write that fails is cut off again.
+     */
+    fun add(context: Context, video: Uri) = end(context, video) { channel ->
+        val before = channel.size()
+        try {
+            val box = java.nio.ByteBuffer.wrap(BOX)
+            while (box.hasRemaining()) channel.write(box, before + box.position())
+            channel.force(true)
+        } catch (e: Exception) {
+            channel.truncate(before)
+            throw e
+        }
+    }
+
+    fun remove(context: Context, video: Uri) = end(context, video) { it.truncate(it.size() - BOX.size) }
+
+    private fun end(context: Context, video: Uri, change: (java.nio.channels.FileChannel) -> Unit) {
+        context.contentResolver.openFileDescriptor(video, "rw")!!.use { descriptor ->
+            java.io.FileOutputStream(descriptor.fileDescriptor).channel.use(change)
+        }
+    }
 
     /** False also when the file cannot be read. */
     fun has(context: Context, video: Uri): Boolean = runCatching {

@@ -526,6 +526,27 @@ class PipelineTest {
         assertTrue(store.get(Status.PLANNED).none { it.uri == review.uri })
     }
 
+    @Test fun videos_compressed_earlier_get_marked_once_and_can_still_be_restored() = runBlocking {
+        val review = compressed(software())
+        Replacer.replace(context, review)
+        // As an earlier version left it: replaced, without a mark.
+        Marker.remove(context, review.uri)
+        val done = store.get(Status.DONE).single()
+        store.save(done.copy(newHash = Replacer.hash(context, Media.original(context, review.uri))))
+        val settings = Settings(context)
+        settings.earlierMarked = false
+        assertEquals(1, Replacer.unmarked(context).size)
+
+        Replacer.markEarlier(context)
+
+        assertTrue(settings.earlierMarked)
+        assertTrue(Marker.has(context, Media.original(context, review.uri)))
+        val marked = store.get(Status.DONE).single()
+        assertEquals(marked.newHash, Replacer.hash(context, Media.original(context, review.uri)))
+        Replacer.restore(context, marked)
+        assertEquals(marked.originalHash, Replacer.hash(context, Media.original(context, review.uri)))
+    }
+
     @Test fun hdr_turns_into_the_right_ordinary_colours() {
         val w = 512
         val h = 288

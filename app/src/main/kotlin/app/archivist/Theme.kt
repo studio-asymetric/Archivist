@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 
 @OptIn(ExperimentalTextApi::class)
 private val strichpunkt = FontFamily(
-    Font(R.font.strichpunkt_sans, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700), FontVariation.width(100f))),
+    Font(R.font.strichpunkt_sans, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500), FontVariation.width(100f))),
 )
 
 /** Google's standard look, with Strichpunkt Sans for the big headlines and purple for actions. */
@@ -25,8 +25,8 @@ fun ArchivistTheme(content: @Composable () -> Unit) {
     }
     val standard = Typography()
     val type = standard.copy(
-        headlineLarge = standard.headlineLarge.copy(fontFamily = strichpunkt, fontWeight = FontWeight.Bold),
-        headlineMedium = standard.headlineMedium.copy(fontFamily = strichpunkt, fontWeight = FontWeight.Bold),
+        headlineLarge = standard.headlineLarge.copy(fontFamily = strichpunkt, fontWeight = FontWeight.Medium),
+        headlineMedium = standard.headlineMedium.copy(fontFamily = strichpunkt, fontWeight = FontWeight.Medium),
     )
     MaterialTheme(colorScheme = colours, typography = type, content = content)
 }

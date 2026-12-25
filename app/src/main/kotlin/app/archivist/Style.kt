@@ -198,14 +198,17 @@ private fun Movement(modifier: Modifier, seed: Float) {
     val shader = remember { RuntimeShader(MOVEMENT) }
     val brush = remember { ShaderBrush(shader) }
     val time by clock()
-    // The motion lines are dark on the light background and white on the dark one.
-    val lines = if (isSystemInDarkTheme()) Color.White else Color(0xFF1C0E4A)
+    // Dots and motion lines are dark on the light background and white on the dark one.
+    val dark = isSystemInDarkTheme()
+    val lines = if (dark) Color.White else Color(0xFF1C0E4A)
+    val halo = if (dark) Color(0xFFCCADFF) else Color(0xFF380F8C)
     Canvas(modifier) {
         shader.setFloatUniform("lines", lines.red, lines.green, lines.blue)
+        shader.setFloatUniform("halo", halo.red, halo.green, halo.blue)
         shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("time", time + seed * 0.7f)
+        shader.setFloatUniform("time", time * 0.935f + seed * 0.7f)
         shader.setFloatUniform("seed", seed)
-        shader.setFloatUniform("cell", (if (size.height < 100.dp.toPx()) 8.dp else 12.dp).toPx())
+        shader.setFloatUniform("cell", (if (size.height < 100.dp.toPx()) 7.dp else 9.dp).toPx())
         drawRect(brush)
     }
 }
@@ -214,7 +217,7 @@ private fun Movement(modifier: Modifier, seed: Float) {
 private const val MOVEMENT = """
 uniform float2 size;
 uniform float time, seed, cell;
-uniform float3 lines;
+uniform float3 lines, halo;
 
 float seg(float2 p, float2 a, float2 b) {
     float2 pa = p - a, ba = b - a;
@@ -228,12 +231,12 @@ float2 path(float t, float own, float2 grid) {
 half4 main(float2 at) {
     float2 p = at / cell, grid = size / cell;
     float2 c = floor(p), f = fract(p);
-    float reach = max(2.4, min(grid.x, grid.y) * 0.28);
+    float reach = max(2.4, min(grid.x, grid.y) * 0.28) * 1.4;
     float lit = 0.0, shade = 0.0, ink = 0.0;
     // One leading dot and smaller ones, each with its own way, pace and weaker effect.
-    for (int j = 0; j < 5; j++) {
+    for (int j = 0; j < 6; j++) {
         float n = float(j);
-        float big = j == 0 ? 1.0 : 0.62 - 0.07 * n;
+        float big = j == 0 ? 1.0 : max(0.3, 0.62 - 0.07 * n);
         float own = seed + n * 2.39, t = time * (1.0 + 0.17 * n) + n * 3.1;
         // The trail is one unbroken stroke, so no block flickers as the dot moves past.
         float2 q = c + 0.5;
@@ -248,31 +251,27 @@ half4 main(float2 at) {
             before = after;
         }
         float near = length(p - path(t, own, grid));
-        float radius = 0.30 * big;
-        shade = max(shade, (1.0 - smoothstep(radius, radius * 3.2, near)) * 0.45 * big);
+        float radius = 0.28 * big;
+        shade = max(shade, (1.0 - smoothstep(radius, radius * 3.2, near)) * 0.35 * big);
         ink = max(ink, (1.0 - smoothstep(radius - 0.05, radius + 0.05, near)) * (0.55 + 0.45 * big));
     }
     float angle = sin(c.x * 0.23 + seed) + cos(c.y * 0.31 + seed * 1.7) + time * 0.15;
     float2 way = float2(cos(angle), sin(angle));
-    float2 from = 0.5 - way * 0.32 * lit, to = 0.5 + way * 0.32 * lit;
+    float2 from = 0.5 - way * 0.45 * lit, to = 0.5 + way * 0.45 * lit;
     float seen = smoothstep(0.0, 0.6, lit);
     // One screen pixel, in blocks: edges softer than this do not shimmer as the lines turn.
     float px = 1.0 / cell;
     float stroke = seg(f, from, to);
-    float line = clamp((0.018 + px - stroke) / (2.0 * px), 0.0, 1.0) * seen * 0.85;
+    float line = clamp((0.016 + px - stroke) / (2.0 * px), 0.0, 1.0) * seen * 0.85;
     // Where each block moved from: a small, faint dot.
-    float start = clamp((0.065 + px - length(f - from)) / (2.0 * px), 0.0, 1.0) * seen * 0.6;
+    float start = clamp((px - length(f - from)) / (2.0 * px), 0.0, 1.0) * seen * 0.6;
     line = max(line, start);
-    // White lines and dots sit on a faint shadow, so they read on the pale parts of the background.
-    float white = step(0.5, lines.r);
-    shade = max(shade, (1.0 - smoothstep(0.02, 0.11, stroke)) * seen * 0.35 * white);
-
-    // Shadow, then the lines on it, then the dots.
-    float3 col = float3(0.22, 0.06, 0.55) * shade;
+    // The glow, then the lines on it, then the dots.
+    float3 col = halo * shade;
     float alpha = shade;
     col = lines * line + col * (1.0 - line);
     alpha = line + alpha * (1.0 - line);
-    col = float3(ink) + col * (1.0 - ink);
+    col = lines * ink + col * (1.0 - ink);
     alpha = ink + alpha * (1.0 - ink);
     return half4(col, alpha);
 }

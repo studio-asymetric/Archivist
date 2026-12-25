@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.app.UiModeManager
 import androidx.compose.foundation.clickable
 import android.content.Intent
 import android.os.Build
@@ -39,7 +41,8 @@ private fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) {
 fun SettingsScreen(first: Boolean, done: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
-    var version by remember { mutableIntStateOf(0) }
+    // Saved too, so the page keeps its place when a change of theme rebuilds it.
+    var version by rememberSaveable { mutableIntStateOf(0) }
     fun changed(block: () -> Unit) {
         block()
         version++
@@ -114,8 +117,22 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                 Text("Until then you can restore them under Review, History.", style = MaterialTheme.typography.bodySmall)
             }
 
+            // Android keeps this choice for the app and applies it everywhere, also to the system bars.
+            if (Build.VERSION.SDK_INT >= 31) {
+                Group("Appearance")
+                Section {
+                    Heading("Theme")
+                    val modes = listOf(UiModeManager.MODE_NIGHT_AUTO to "System", UiModeManager.MODE_NIGHT_NO to "Light", UiModeManager.MODE_NIGHT_YES to "Dark")
+                    Chips(modes, settings.theme) { mode ->
+                        changed { settings.theme = mode }
+                        context.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
+                    }
+                }
+            }
+
             Group("This phone")
             Section {
+                Spacer(Modifier.height(12.dp))
                 PhoneSettings()
                 TextButton(onClick = { open(context, Intent.ACTION_VIEW, "https://dontkillmyapp.com") }) {
                     Text("Phone stops apps at night? Help for your brand")

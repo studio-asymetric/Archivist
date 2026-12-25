@@ -55,6 +55,11 @@ class Settings(context: Context) {
     fun expectedSpeed(effort: String, hdr: Boolean): Float =
         Rules.expectedSpeed(effort, hdr, ::speed) { realSpeed(it, hdr) }
 
+    /** Light, dark or the phone's own choice, as a [android.app.UiModeManager] night mode. */
+    var theme: Int
+        get() = prefs.getInt("theme", android.app.UiModeManager.MODE_NIGHT_AUTO)
+        set(v) = prefs.edit().putInt("theme", v).apply()
+
     /** When the last night's work finished its latest video. 0 if never. */
     val nightAt: Long get() = prefs.getLong("nightAt", 0)
 

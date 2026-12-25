@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        screen = intent.getStringExtra("screen") ?: "home"
+        // A change of theme builds the screen anew; stay on the same page then.
+        screen = savedInstanceState?.getString("screen") ?: intent.getStringExtra("screen") ?: "home"
         val app = applicationContext
         fileWork.launch { Replacer.recover(app); Replacer.purge(app) }
         if (Settings(this).setupDone) {
@@ -103,6 +104,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("screen", screen)
     }
 
     override fun onNewIntent(intent: Intent) {

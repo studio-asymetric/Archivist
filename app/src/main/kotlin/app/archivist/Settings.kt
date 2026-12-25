@@ -85,6 +85,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("hdrToSdr", false)
         set(v) = prefs.edit().putBoolean("hdrToSdr", v).apply()
 
+    /** The small progress marker Android shows in the status bar while a video is compressed. */
+    var statusPill: Boolean
+        get() = prefs.getBoolean("statusPill", true)
+        set(v) = prefs.edit().putBoolean("statusPill", v).apply()
+
     fun spec(software: Boolean) = Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide, hdrToSdr)
 
     /** What was picked last for "compress now". */

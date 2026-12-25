@@ -113,7 +113,7 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .setContentIntent(open(context, "queue"))
         // Android 16's "Live Update", also shown in the status bar. Google reserves it for work the user started.
-        if (startedByUser && Build.VERSION.SDK_INT >= 36) {
+        if (startedByUser && Build.VERSION.SDK_INT >= 36 && Settings(context).statusPill) {
             builder.extras.putBoolean("android.requestPromotedOngoing", true)
             builder.setShortCriticalText("${(running.done * 100).toInt()} %")
         }

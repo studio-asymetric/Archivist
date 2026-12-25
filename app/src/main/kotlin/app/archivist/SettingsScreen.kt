@@ -152,6 +152,11 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 Spacer(Modifier.height(12.dp))
                 NightSteps()
                 SkipPopup()
+                // Android has had this marker since version 16.
+                if (Build.VERSION.SDK_INT >= 36) {
+                    Toggle("Show progress in the status bar", settings.statusPill) { changed { settings.statusPill = it } }
+                    Text("The small pill at the top while a video you started compresses. The notification stays.", style = MaterialTheme.typography.bodySmall)
+                }
                 TextButton(onClick = { NightReady.help(context) }) { Text("Phone stops apps at night? Help for your brand") }
                 Line()
                 Toggle("Send crash reports automatically", settings.sendCrashes) { changed { settings.sendCrashes = it } }

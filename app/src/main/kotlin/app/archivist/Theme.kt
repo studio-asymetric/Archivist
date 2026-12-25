@@ -37,13 +37,13 @@ private val dark = darkColorScheme(
     primary = Color(0xFFB99BFF), onPrimary = Color(0xFF12062B),
     primaryContainer = Color(0xFF352263), onPrimaryContainer = Color(0xFFEBE3FD),
     secondaryContainer = Color(0xFF352263), onSecondaryContainer = Color(0xFFEBE3FD),
-    background = Color(0xFF121212), onBackground = Color.White,
-    surface = Color(0xFF121212), onSurface = Color.White,
-    surfaceVariant = Color(0xFF2C2C2C), onSurfaceVariant = Color(0xFFB0B0B0),
-    surfaceContainerLowest = Color(0xFF1C1C1C), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainer = Color(0xFF1C1C1C),
-    surfaceContainerHigh = Color(0xFF242424), surfaceContainerHighest = Color(0xFF2C2C2C),
+    background = Color(0xFF080808), onBackground = Color.White,
+    surface = Color(0xFF080808), onSurface = Color.White,
+    surfaceVariant = Color(0xFF202020), onSurfaceVariant = Color(0xFFB0B0B0),
+    surfaceContainerLowest = Color(0xFF111111), surfaceContainerLow = Color(0xFF111111), surfaceContainer = Color(0xFF111111),
+    surfaceContainerHigh = Color(0xFF181818), surfaceContainerHighest = Color(0xFF202020),
     surfaceTint = Color(0xFF808080), inverseSurface = Color(0xFFE6E6E6), inverseOnSurface = Color(0xFF1A1A1A),
-    outline = Color(0xFF4A4A4A), outlineVariant = Color(0xFF303030),
+    outline = Color(0xFF404040), outlineVariant = Color(0xFF242424),
 )
 
 /**

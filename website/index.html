@@ -1,52 +1,90 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Archivist: your videos, several times smaller</title>
-  <meta name="description" content="An Android app that shrinks your videos overnight while the phone charges. Nothing is replaced until you say yes.">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archivist for Android</title>
+<meta name="claude:search" content="One-page website for Archivist, an open source Android app that compresses phone videos overnight. It says what the app does, links to the download on GitHub and explains how to install it. Deep purple moving light with a phone showing the app.">
+<meta name="description" content="An Android app that makes your videos smaller overnight, while the phone charges. Nothing is replaced until you say yes.">
+<meta name="theme-color" content="#08041A">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/strichpunkt-sans-500.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Archivist</h1>
-    <p class="lead">Shrinks your videos overnight while your phone charges. Nothing is replaced until you say yes.</p>
+
+<section class="hero">
+  <canvas class="field" data-colours="000000 08041A 1D0E48 4520A0 9468F5" aria-hidden="true"></canvas>
+
+  <header class="wrap">
+    <a class="brand" href="#top" id="top"><img src="icon.svg" alt="" width="36" height="36">Archivist</a>
+    <a class="quiet" href="https://github.com/studio-asymetric/Archivist">GitHub</a>
   </header>
-  <main>
-    <section>
-      <h2>The problem</h2>
-      <p>Many Android phones record full HD video at about 5 GB for every 10 minutes. The phone then lies plugged in all night doing nothing. Archivist uses that time.</p>
-    </section>
 
-    <section>
-      <h2>Before and after</h2>
-      <!-- Replace these two boxes with a real comparison from a real phone before publishing. -->
-      <div class="compare">
-        <figure><div class="frame">Original</div><figcaption>Real example coming soon</figcaption></figure>
-        <figure><div class="frame">Compressed</div><figcaption>Real example coming soon</figcaption></figure>
+  <div class="wrap split">
+    <div class="pitch">
+      <h1>Your videos get smaller while you sleep</h1>
+      <p>Archivist compresses the videos on your Android phone overnight, while it charges. In the morning you compare each one, and nothing is replaced until you say yes.</p>
+      <a class="button" href="https://github.com/studio-asymetric/Archivist">Download on GitHub</a>
+      <p class="note">Free and open source. Early version for Android 11 or newer.</p>
+    </div>
+
+    <!-- The app's home screen, drawn in HTML so it stays sharp. The numbers are examples. -->
+    <div class="phone" role="img" aria-label="Example of the Archivist home screen: one video is being compressed, two are ready to check and five are waiting for tonight.">
+      <div class="screen">
+        <div class="status"><span>02:14</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
+        <b class="title">Archivist</b>
+        <div class="card working">
+          <canvas class="field" data-colours="F7F5FC EDE7FB D2C1F7 A582F0 6A2BE0"></canvas>
+          <div><b>Compressing: 42 %, 18 min left</b><small>beach.mp4</small><i class="bar"><i></i></i></div>
+        </div>
+        <div class="fill">Check 2 finished videos</div>
+        <div class="card"><b>Queue</b><span>5 tonight, from 00:00</span></div>
+        <div class="card dots"><b>Saved last night</b><strong>1.3 GB</strong></div>
+        <div class="dock">
+          <span class="on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-7h6v7"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 4h12M10 11.5l5 3-5 3Z"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12.5l2.8 2.8L16 9"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
+        </div>
       </div>
-    </section>
+    </div>
+  </div>
+</section>
 
-    <section>
-      <h2>How a night works</h2>
-      <ol>
-        <li><strong>Evening.</strong> One notification lists what will be compressed. Change it or say not tonight.</li>
-        <li><strong>Night.</strong> The work runs while the phone is charging and left alone, and pauses when it gets hot.</li>
-        <li><strong>Morning.</strong> Compare each video and answer yes or no.</li>
-        <li><strong>After.</strong> Originals stay for one day by default, so you can change your mind.</li>
-      </ol>
-      <p>Everything stays on your phone. No account, no upload, and the app has no permission to use the internet.</p>
-    </section>
+<main class="wrap">
+  <section class="split">
+    <h2>One real video from a Pixel 9</h2>
+    <dl class="sizes">
+      <div><dt>Original</dt><dd style="--w:100%">344 MB</dd></div>
+      <div class="after"><dt>Archivist</dt><dd style="--w:35.2%">121 MB</dd></div>
+    </dl>
+  </section>
 
-    <section>
-      <h2>Price</h2>
-      <p>The source code is free and open (GPL 3). If you want the ready-made installer, you choose what to pay.</p>
-    </section>
+  <section class="split">
+    <h2>How to install it</h2>
+    <ol>
+      <li><b>Open GitHub on your phone</b> and tap the download button there.</li>
+      <li><b>Open the downloaded file.</b> Android asks whether your browser may install apps. Allow it, then tap Install.</li>
+      <li><b>Choose your video folders</b> in Archivist and plug the phone in tonight.</li>
+    </ol>
+  </section>
 
-    <section>
-      <h2>Download</h2>
-      <p class="soon">Not available yet. Archivist is still being tested.</p>
-    </section>
-  </main>
+  <section class="split">
+    <h2>Good to know</h2>
+    <ul>
+      <li><b>Your videos stay on the phone.</b> The app has no permission to use the internet.</li>
+      <li><b>You can change your mind.</b> The original is kept for one day after you replace it.</li>
+      <li><b>It is an early version.</b> Try it on videos you have a copy of first.</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>Archivist is open source under GPL 3.</span>
+  <a href="https://github.com/studio-asymetric/Archivist">Source code on GitHub</a>
+</footer>
+
+<script src="field.js"></script>
 </body>
 </html>

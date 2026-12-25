@@ -293,8 +293,11 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val ratio = if (item.height > 0) item.width.toFloat() / item.height else 16f / 9
-        val size = Modifier.fillMaxWidth().heightIn(max = 420.dp).aspectRatio(ratio.coerceIn(0.5f, 2.4f))
-        if (full) Box(size) else picture(size) { full = true; play(true) }
+        // As wide as fits, or for a tall video as tall as allowed and narrower: never past the limit.
+        val size = Modifier.heightIn(max = 420.dp).aspectRatio(ratio.coerceIn(0.5f, 2.4f))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (full) Box(size) else picture(size) { full = true; play(true) }
+        }
         Text("Tap the picture to watch it full screen. Sound comes when the video is finished.", style = MaterialTheme.typography.bodySmall)
     }
 }

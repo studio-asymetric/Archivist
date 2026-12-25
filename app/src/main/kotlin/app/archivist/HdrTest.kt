@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -27,7 +28,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 // A few frames: enough to see the colours, made in a moment.
-private const val LENGTH_MS = 150L
+private const val LENGTH_MS = 200L
 
 private fun folder(context: Context) = File(context.cacheDir, "hdrtest")
 
@@ -71,19 +72,23 @@ internal suspend fun sample(context: Context, video: Video, fromMs: Long): Pair<
     return copy to startMs
 }
 
-/** The same moment twice: as it was filmed, and as it would come out. */
+/**
+ * One picture, a few frames over and over in slow motion. A tap switches between how it was filmed
+ * and how it would come out, so the eye compares the same spot.
+ */
 @Composable
 fun HdrTest(video: Video, fromMs: Long, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     var made by remember { mutableStateOf<Pair<File, Long>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var compressed by remember { mutableStateOf(false) }
     LaunchedEffect(video.uri) {
         try {
             made = withContext(Dispatchers.Default) { sample(context, video, fromMs.coerceIn(0, (video.durationMs - LENGTH_MS).coerceAtLeast(0))) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("Archivist", "Could not make the one-second test", e)
+            Log.w("Archivist", "Could not make the colour test", e)
             failed = true
         }
     }
@@ -92,55 +97,62 @@ fun HdrTest(video: Video, fromMs: Long, close: () -> Unit) {
     FullPage(close) {
         Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Title("Colour test", close)
-            Text("Original, HDR", style = MaterialTheme.typography.titleSmall)
             val result = made
-            if (result != null) {
-                val original = remember(result) {
-                    val start = result.second
-                    val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(start + LENGTH_MS).build()
-                    MediaItem.Builder().setUri(video.uri).setClippingConfiguration(clip).build()
-                }
-                Loop(original, Modifier.weight(1f))
-            } else {
-                Loop(remember { MediaItem.fromUri(video.uri) }, Modifier.weight(1f))
-            }
-            Text("Compressed, normal colours", style = MaterialTheme.typography.titleSmall)
-            if (result != null) {
-                Loop(remember(result) { MediaItem.fromUri(Uri.fromFile(result.first)) }, Modifier.weight(1f))
-            } else {
-                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
-                    if (failed) Text("This phone could not make the test", color = Color.White)
-                    else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                if (compressed) "Compressed, normal colours" else "Original, HDR",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+                if (result != null) {
+                    Switching(video.uri, result, compressed)
+                    Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the other one") { compressed = !compressed })
+                } else if (failed) {
+                    Text("This phone could not make the test", color = Color.White)
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator()
                         Text("Making the preview", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             Text(
-                "The extra brightness of the original only shows on an HDR screen. Nothing is saved.",
+                "Tap the picture to see the other one. The extra brightness only shows on an HDR screen. Nothing is saved.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
 }
 
-/** A short stretch, over and over, silent. A surface view, which is what can show HDR. */
+/** Both stretches in one silent player; a surface view, which is what can show HDR. */
 @Composable
-private fun Loop(item: MediaItem, modifier: Modifier) {
+private fun Switching(source: Uri, result: Pair<File, Long>, compressed: Boolean) {
     val context = LocalContext.current
-    val player = remember(item) {
+    val player = remember(result) {
+        val (file, startMs) = result
+        val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(startMs + LENGTH_MS).build()
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(item)
+            setMediaItems(listOf(MediaItem.Builder().setUri(source).setClippingConfiguration(clip).build(), MediaItem.fromUri(Uri.fromFile(file))))
             repeatMode = Player.REPEAT_MODE_ONE
             volume = 0f
+            setPlaybackSpeed(0.2f)
             prepare()
             playWhenReady = true
         }
     }
+    LaunchedEffect(player, compressed) {
+        val index = if (compressed) 1 else 0
+        if (player.currentMediaItemIndex != index) player.seekTo(index, 0)
+    }
     DisposableEffect(player) { onDispose { player.release() } }
     LifecycleStartEffect(player) { player.play(); onStopOrDispose { player.pause() } }
     AndroidView(
-        { PlayerView(it).apply { useController = false } }, modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
-        update = { it.player = player }, onRelease = { it.player = null },
+        {
+            PlayerView(it).apply {
+                useController = false
+                // The old picture stays until the new one is there, so switching does not flash black.
+                setKeepContentOnPlayerReset(true)
+            }
+        },
+        Modifier.fillMaxSize(), update = { it.player = player }, onRelease = { it.player = null },
     )
 }

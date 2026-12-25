@@ -306,7 +306,7 @@ fun Queue(review: () -> Unit) {
         val isHdr by produceState(false, item.uri) {
             value = withContext(Dispatchers.IO) { runCatching { Media.probe(context, item.uri).let { p -> p.tenBit || p.hdr } }.getOrDefault(false) }
         }
-        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr)), hdr = true, close = { asking = null }) { spec ->
+        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr, item.width, item.height)), hdr = true, close = { asking = null }) { spec ->
             check {
                 store.save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode()))
                 Scheduler.startNow(context)

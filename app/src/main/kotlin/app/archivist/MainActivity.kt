@@ -383,7 +383,7 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
         Preview(video, store.byId(opened.id), false, select = null, compress = { viewing = null; asking = opened }, close = { viewing = null }, settings = settings)
     }
     asking?.let { item ->
-        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, false)), hdr = true, close = { asking = null }) { spec ->
+        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, false, item.width, item.height)), hdr = true, close = { asking = null }) { spec ->
             check {
                 Store.get(context).save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode(), note = null))
                 Scheduler.startNow(context)

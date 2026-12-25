@@ -284,7 +284,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
         ) { previewing = null }
     }
     if (asking) {
-        HowNow(selected.map { Length(it.durationMs, it.width * it.height * 30f, it.hdr) }, selected.any { it.hdr }, { asking = false }) { spec ->
+        HowNow(selected.map { Length(it.durationMs, it.width * it.height * 30f, it.hdr, it.width, it.height) }, selected.any { it.hdr }, { asking = false }) { spec ->
             check { add(true, spec) }
         }
     }
@@ -577,7 +577,7 @@ private fun Label(text: String) = Text(
 )
 
 /** What decides how long a video takes: its length, its pixels per second and whether it is HDR. */
-class Length(val millis: Long, val pixels: Float, val hdr: Boolean)
+class Length(val millis: Long, val pixels: Float, val hdr: Boolean, val width: Int, val height: Int)
 
 /**
  * Asks how to compress right now, starting from the last answer. [videos] are length in
@@ -592,6 +592,11 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
     val last = remember { settings.nowSpec }
     var effort by remember { mutableStateOf(last.effort.takeIf { last.software }) }
     var sdr by remember { mutableStateOf(last.sdr) }
+    // The resolution is asked afresh each time: a smaller picture is never carried over by accident.
+    var shortSide by remember { mutableIntStateOf(0) }
+    val largest = videos.maxOfOrNull { minOf(it.width, it.height) } ?: 0
+    val sizes = listOf(0 to "Don't change") + SMALLER.filter { it < largest * 0.95f }.map { it to if (it == 2160) "4K" else "${it}p" }
+    fun resized(video: Length) = Spec(true, RECOMMENDED_EFFORT, 0f, 0, shortSide).outputSize(video.width, video.height)
     // Seen by its full height at once, so the button is never hidden.
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -599,7 +604,11 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
             Choice("Video chip", "Quickest. Files are larger than with Fast at the same picture", effort == null) { effort = null }
             EFFORTS.forEach { e ->
                 // Each video at its own speed: HDR takes much longer.
-                val times = videos.map { Benchmark.seconds(context, e, (it.millis / 1000.0 * it.pixels / (1920 * 1080)).toLong(), it.hdr) }
+                val times = videos.map {
+                    val (w, h) = resized(it)
+                    val kept = if (it.width > 0 && it.height > 0) w.toDouble() * h / (it.width.toDouble() * it.height) else 1.0
+                    Benchmark.seconds(context, e, (it.millis / 1000.0 * it.pixels * kept / (1920 * 1080)).toLong(), it.hdr)
+                }
                 val smaller = ((1 - Tuning.sizeAgainstFast(e)) * 100).roundToInt()
                 val text = listOfNotNull(
                     if (e == RECOMMENDED_EFFORT) "Small files at the best speed" else "Usually about $smaller % smaller than Fast",
@@ -607,20 +616,33 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
                 )
                 Choice(e.replaceFirstChar { it.uppercase() }, text.joinToString(", "), effort == e) { effort = e }
             }
+            if (sizes.size > 1) {
+                Text("Resolution", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+                Chips(sizes, shortSide) { shortSide = it }
+                val one = videos.singleOrNull()
+                val note = listOfNotNull(
+                    one?.let { resized(it).let { (w, h) -> "$w × $h." } },
+                    "The detail taken away cannot be brought back.".takeIf { shortSide != 0 },
+                )
+                if (note.isNotEmpty()) Text(note.joinToString(" "), style = MaterialTheme.typography.bodySmall)
+            }
             if (hdr) HdrToggle(sdr) { sdr = it }
             Button(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), onClick = {
                 val spec = settings.spec(effort != null).copy(
                     effort = effort ?: settings.effort, crf = settings.crfFor(effort ?: settings.effort), sdr = if (hdr) sdr else last.sdr,
                 )
-                settings.nowSpec = spec
+                settings.nowSpec = spec.copy(shortSide = settings.shortSide)
                 // The one moment the user sets the work off themselves.
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 close()
-                start(spec)
+                start(spec.copy(shortSide = shortSide))
             }) { Text("Start") }
         }
     }
 }
+
+/** Short sides offered in "Compress now", where smaller than the video's own. */
+private val SMALLER = listOf(2160, 1440, 1080, 720, 480)
 
 private const val CHECKING = "Estimating saved space"
 private const val NOT_WORTH = "not worth compressing"

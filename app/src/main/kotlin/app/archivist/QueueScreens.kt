@@ -53,7 +53,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -174,6 +173,17 @@ private enum class Show(val label: String) { OPEN("All uncompressed"), WORTH("Wo
 /** Videos that have a smaller copy, or have been replaced by one. */
 private val COMPRESSED = listOf(Status.DONE, Status.REVIEW, Status.REPLACING, Status.RESTORING)
 
+/** What is chosen on a page of videos, and how far down it is. */
+private class LibraryView(start: Show) {
+    val sort = mutableStateOf(Sort.DATE)
+    val showing = mutableStateOf(start)
+    val minimum = mutableFloatStateOf(0f)
+    val folder = mutableStateOf("")
+    val grid = LazyGridState()
+}
+
+private val videosPage = LibraryView(Show.OPEN)
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -> Unit) {
@@ -187,12 +197,14 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
     inspecting?.let { Inspect(it) { inspecting = null } }
     var all by remember { mutableStateOf(Media.last) }
-    var sort by remember { mutableStateOf(Sort.DATE) }
-    var showing by remember { mutableStateOf(if (startWithOlder) Show.WORTH else Show.OPEN) }
+    // Videos is found as it was left; "Older videos" from Home starts fresh each time.
+    val left = remember { if (startWithOlder) LibraryView(Show.WORTH) else videosPage }
+    var sort by left.sort
+    var showing by left.showing
     val worthwhileOnly = showing == Show.WORTH
     var filtering by remember { mutableStateOf(false) }
-    var minimum by remember { mutableFloatStateOf(0f) }
-    var folder by remember { mutableStateOf("") }
+    var minimum by left.minimum
+    var folder by left.folder
     var choosingFolder by remember { mutableStateOf(false) }
     var defining by remember { mutableStateOf(false) }
     var threshold by remember { mutableIntStateOf(settings.threshold) }
@@ -255,7 +267,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
         }
     }
 
-    val grid = rememberLazyGridState()
+    val grid = left.grid
     var asking by remember { mutableStateOf(false) }
     val delete = rememberDeleteRequest()
     var confirmDelete by remember { mutableStateOf(false) }

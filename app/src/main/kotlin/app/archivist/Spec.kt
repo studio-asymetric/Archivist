@@ -6,14 +6,14 @@ const val RECOMMENDED_EFFORT = "fast"
 
 /** HandBrake's kind of quality number (RF), as set at "fast". Lower keeps more detail. */
 const val RECOMMENDED_QUALITY = 22
-val QUALITY_RANGE = 18..28
+val QUALITY_RANGE = 16..28
 
 /**
  * Sizes of video that each have a quality number of their own: the fewer pixels, the more each one
  * matters. [usual] lies inside the range HandBrake's documentation long gave for each size.
  */
 enum class Size(val label: String, val usual: Int) {
-    UHD("4K", 24), FHD("1080p", 22), HD("720p and smaller", 21);
+    UHD("4K", 24), FHD("1080p", 21), HD("720p and smaller", 19);
 
     companion object {
         fun of(shortSide: Int) = if (shortSide >= 1440) UHD else if (shortSide >= 1000) FHD else HD

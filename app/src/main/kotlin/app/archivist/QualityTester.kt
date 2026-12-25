@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 const val TEST_MS = 5_000L
 
 /** The quality numbers a test can try, from the smallest file to the best picture. */
-val TEST_STEPS = listOf(27, 25, 24, 23, 22, 21, 19, 18)
+val TEST_STEPS = listOf(27, 25, 24, 22, 21, 19, 18, 16)
 
 /**
  * One quality test: a few seconds of one video, compressed once for every number asked for, to be

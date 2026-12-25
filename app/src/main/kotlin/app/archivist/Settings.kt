@@ -15,11 +15,7 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putString("effortChoice", v).apply()
 
     /** The quality number for videos of this size, as used at "fast". */
-    fun quality(size: Size): Int {
-        // The one slider of earlier versions moves every size by as much.
-        val before = size.usual + prefs.getInt("qualityRf", RECOMMENDED_QUALITY) - RECOMMENDED_QUALITY
-        return prefs.getInt("qualityRf_${size.name}", before).coerceIn(QUALITY_RANGE)
-    }
+    fun quality(size: Size): Int = prefs.getInt("qualityRf_${size.name}", size.usual).coerceIn(QUALITY_RANGE)
 
     fun setQuality(size: Size, value: Int) = prefs.edit().putInt("qualityRf_${size.name}", value).apply()
 

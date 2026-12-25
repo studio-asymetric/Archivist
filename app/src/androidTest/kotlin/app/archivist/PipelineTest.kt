@@ -334,6 +334,117 @@ class PipelineTest {
         entries.forEach { assertEquals(it.key, it.value.toList(), carried[it.key]) }
     }
 
+    /** HandBrake and iPhone videos converted on a computer keep the place in another box. */
+    @Test fun a_place_noted_the_3gpp_way_is_kept() = runBlocking {
+        software()
+        val file = remux(File(context.cacheDir, "loci.mp4"), "video/", 0)
+        addLoci(file, longitude = 17.11f, latitude = 48.15f)
+        replaceSample(file)
+        assertEquals(null, location(video))
+        val output = compressed(store.get(Status.PLANNED).single()).output!!
+        val place = checkNotNull(location(Uri.fromFile(File(output)))) { "no location in the result" }
+        assertEquals(48.15, place[0], 0.001)
+        assertEquals(17.11, place[1], 0.001)
+        // And a result without it would not be offered.
+        val bare = remux(File(context.cacheDir, "bare.mp4"), "video/", 0)
+        assertEquals("location", Joiner.lost(context, Uri.fromFile(file), Uri.fromFile(bare)))
+    }
+
+    /** Sound that starts a moment before the picture stays that way, so it does not arrive late. */
+    @Test fun sound_keeps_its_time_against_the_picture() = runBlocking {
+        software()
+        val file = remux(File(context.cacheDir, "lead.mp4"), "", -46_439)
+        val before = firstSoundUs(Uri.fromFile(file))
+        assertTrue("the sample starts its sound early: $before", before < -20_000)
+        replaceSample(file)
+        val output = compressed(store.get(Status.PLANNED).single()).output!!
+        assertEquals(before.toDouble(), firstSoundUs(Uri.fromFile(File(output))).toDouble(), 2_000.0)
+    }
+
+    private fun replaceSample(file: File) {
+        context.contentResolver.delete(video, null, null)
+        store.get(*Status.entries.toTypedArray()).forEach(store::delete)
+        video = publish(file)
+        Media.scan(context, since = 0)
+    }
+
+    /** The sample's tracks of one [kind] written anew, its sound moved by [soundUs]. */
+    private fun remux(target: File, kind: String, soundUs: Long): File {
+        java.io.FileOutputStream(target).use { out ->
+            val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(out)).setAttemptStreamableOutputEnabled(false).build()
+            val source = MediaExtractor().apply { setDataSource(context, video, null) }
+            val tracks = (0 until source.trackCount).filter { source.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith(kind) }
+            for (index in tracks) {
+                val format = source.getTrackFormat(index)
+                val sound = format.getString(MediaFormat.KEY_MIME)!!.startsWith("audio/")
+                val track = muxer.addTrack(MediaFormatUtil.createFormatFromMediaFormat(format))
+                source.selectTrack(index)
+                source.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                val buffer = java.nio.ByteBuffer.allocate(1 shl 20)
+                while (true) {
+                    val n = source.readSampleData(buffer, 0)
+                    if (n < 0) break
+                    val time = source.sampleTime + if (sound) soundUs else 0
+                    muxer.writeSampleData(track, buffer, BufferInfo(time, n, C.BUFFER_FLAG_KEY_FRAME.takeIf { sound } ?: source.sampleFlags))
+                    source.advance()
+                }
+                source.unselectTrack(index)
+            }
+            muxer.close()
+            source.release()
+        }
+        return target
+    }
+
+    /** Adds the box to the end of "moov", which these files have last, so nothing else moves. */
+    private fun addLoci(file: File, longitude: Float, latitude: Float) {
+        val data = file.readBytes()
+        val all = java.nio.ByteBuffer.wrap(data)
+        var moov = 0
+        while (String(data, moov + 4, 4) != "moov") {
+            val size = all.getInt(moov)
+            moov += if (size == 1) all.getLong(moov + 8).toInt() else size
+        }
+        assertEquals("moov is last", data.size, moov + all.getInt(moov))
+        fun box(type: String, body: ByteArray) = java.nio.ByteBuffer.allocate(8 + body.size).putInt(8 + body.size).put(type.toByteArray()).put(body).array()
+        val loci = java.nio.ByteBuffer.allocate(4 + 2 + 1 + 1 + 12 + 2)
+            .putInt(0).putShort(0x15c7).put(0).put(0)
+            .putInt((longitude * 65536).toInt()).putInt((latitude * 65536).toInt()).putInt(0)
+            .put("earth".toByteArray(), 0, 0).put(0).put(0).array()
+        val udta = box("udta", box("loci", loci))
+        all.putInt(moov, all.getInt(moov) + udta.size)
+        file.writeBytes(data + udta)
+    }
+
+    private fun firstSoundUs(uri: Uri): Long {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            extractor.selectTrack((0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") })
+            return extractor.sampleTime
+        } finally {
+            extractor.release()
+        }
+    }
+
+    @Test fun a_video_changed_later_keeps_its_original_until_accepted() = runBlocking {
+        val review = compressed(software())
+        Replacer.replace(context, review)
+        // As a repair by something else would: the same video, not the same bytes.
+        context.contentResolver.openOutputStream(review.uri, "wa")!!.use { it.write(byteArrayOf(0, 0, 0, 8, 102, 114, 101, 101)) }
+        val later = System.currentTimeMillis() + 30L * 86_400_000
+        Replacer.purge(context, later)
+        assertTrue(store.get(Status.DONE).single().backup != null)
+        val changed = Replacer.changed(context)
+        assertEquals(1, changed.size)
+
+        Replacer.accept(context, changed)
+
+        assertTrue(Replacer.changed(context).isEmpty())
+        Replacer.purge(context, later)
+        assertEquals(null, store.get(Status.DONE).single().backup)
+    }
+
     @Test fun an_interrupted_video_carries_on_from_finished_sections() = runBlocking {
         val item = software()
         Encoder.sectionUs = 1_000_000

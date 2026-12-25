@@ -188,11 +188,42 @@ object Replacer {
         for (item in store.get(Status.DONE)) {
             val backup = item.backup ?: continue
             if (now - item.replacedAt < keep) continue
-            // A video that is not what was put there keeps its original, however old.
-            if (!safeToLetGo(context, item)) continue
+            // A video that is not what was put there keeps its original, however old, until the
+            // user has seen it and says otherwise.
+            val settings = Settings(context)
+            if (!safeToLetGo(context, item)) {
+                settings.changed += "${item.id}"
+                continue
+            }
+            settings.changed -= "${item.id}"
             runCatching { drop(context, backup) }
                 .onSuccess { store.save(item.copy(backup = null)) }
         }
+    }
+
+    /** Videos changed since they were replaced, which still play for as long as before. */
+    fun changed(context: Context): List<Item> {
+        val ids = Settings(context).changed
+        if (ids.isEmpty()) return emptyList()
+        return Store.get(context).get(Status.DONE).filter {
+            "${it.id}" in ids && it.backup != null && Media.stat(context, it.uri) != null &&
+                runCatching { kotlin.math.abs(Media.probe(context, Media.original(context, it.uri)).durationMs - it.durationMs) < 500 }.getOrDefault(false)
+        }
+    }
+
+    /** The user says these are right as they are now; their originals go on schedule again. */
+    @Synchronized
+    fun accept(context: Context, items: List<Item>) {
+        val store = Store.get(context)
+        val settings = Settings(context)
+        for (item in items) {
+            runCatching { store.save(item.copy(newHash = hash(context, Media.original(context, item.uri)))) }
+                .onSuccess { settings.changed -= "${item.id}" }
+        }
+        // They can be marked now.
+        settings.earlierMarked = false
+        markEarlier(context)
+        purge(context)
     }
 
     /** Puts the kept copy back after a failed or interrupted swap, and lets it go once that is proven. */

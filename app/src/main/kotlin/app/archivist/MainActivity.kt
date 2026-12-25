@@ -217,6 +217,7 @@ private fun Home(go: (String) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current + 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NightCard()
         Status()
+        AcceptChanged()
         MarkEarlier()
         Appearing(review.size.takeIf { it > 0 }) { count ->
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
@@ -275,6 +276,35 @@ private fun Home(go: (String) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmPurge = false }) { Text("Keep them") } },
         )
+    }
+}
+
+/** Originals are never deleted for a video that changed afterwards, unless the user says so. */
+@Composable
+private fun AcceptChanged() {
+    val context = LocalContext.current
+    var rounds by remember { mutableStateOf(0) }
+    var waiting by remember { mutableStateOf(emptyList<Item>()) }
+    LaunchedEffect(rounds) { waiting = fileWork.async { Replacer.changed(context) }.await() }
+    Appearing(waiting.size.takeIf { it > 0 }) { count ->
+        Panel {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (count == 1) "1 video changed after replacing" else "$count videos changed after replacing", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Their originals are still kept. If they play as they should, accept them; the originals are then deleted as usual.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    waiting.take(5).joinToString("\n") { it.name } + if (count > 5) "\nand ${count - 5} more" else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = {
+                    val items = waiting
+                    fileWork.launch { Replacer.accept(context, items) }
+                    rounds++
+                }) { Text("Accept them") }
+            }
+        }
     }
 }
 

@@ -78,6 +78,11 @@ class Settings(context: Context) {
         get() = prefs.getLong("remindedAt", 0)
         set(v) = prefs.edit().putLong("remindedAt", v).apply()
 
+    /** Replaced videos found to be something else when their original was due to go. */
+    var changed: Set<String>
+        get() = prefs.getStringSet("changed", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("changed", v).apply()
+
     /** The videos compressed before there were marks have been marked. */
     var earlierMarked: Boolean
         get() = prefs.getBoolean("earlierMarked", false)

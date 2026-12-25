@@ -161,6 +161,7 @@ object Encoder {
         try {
             Joiner.join(context, source, sections, partial, ordinary = before.tenBit && spec.sdr)
             check(context, partial, before, spec, item)
+            Joiner.lost(context, source, Uri.fromFile(partial))?.let { throw Skip("Its $it could not be kept, so it is left as it is") }
             // Ordinary colours made from HDR look different by design, so there is nothing to compare.
             suspectMark(partial).delete()
             if (!spec.sdr && runCatching { damaged(context, source, partial, before.durationMs) }.getOrDefault(false)) suspectMark(partial).createNewFile()

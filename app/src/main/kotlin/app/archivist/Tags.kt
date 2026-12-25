@@ -21,6 +21,34 @@ object Tags {
         }
     }.getOrDefault(emptyList())
 
+    /** Latitude and longitude from a "loci" box, which HandBrake and other converters write. */
+    fun place(context: Context, uri: Uri): Pair<Float, Float>? = runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r")!!.use { fd ->
+            FileInputStream(fd.fileDescriptor).use { place(it.channel) }
+        }
+    }.getOrNull()
+
+    private fun place(file: FileChannel): Pair<Float, Float>? {
+        val moov = children(file, 0, file.size()).firstOrNull { it.type == "moov" } ?: return null
+        val udta = children(file, moov.start, moov.end).firstOrNull { it.type == "udta" } ?: return null
+        val loci = children(file, udta.start, udta.end).firstOrNull { it.type == "loci" } ?: return null
+        if (loci.end - loci.start !in 20..4096) return null
+        val data = bytes(file, loci.start, (loci.end - loci.start).toInt())
+        // Version and language, then a name ending in a zero (two zeros when in two-byte letters), then the role.
+        var at = 6
+        if (data.getShort(at) == 0xfeff.toShort()) {
+            while (data.getShort(at) != 0.toShort()) at += 2
+            at += 2
+        } else {
+            while (data.get(at) != 0.toByte()) at++
+            at++
+        }
+        at++
+        val longitude = data.getInt(at) / 65536f
+        val latitude = data.getInt(at + 4) / 65536f
+        return (latitude to longitude).takeIf { latitude in -90f..90f && longitude in -180f..180f }
+    }
+
     private fun read(file: FileChannel): List<MdtaMetadataEntry> {
         val moov = children(file, 0, file.size()).firstOrNull { it.type == "moov" } ?: return emptyList()
         val meta = children(file, moov.start, moov.end).firstOrNull { it.type == "meta" } ?: return emptyList()

@@ -349,6 +349,39 @@ object Joiner {
         }
     }
 
+    /** Latitude and longitude, however the file notes them. */
+    private fun place(context: Context, video: Uri): Pair<Float, Float>? {
+        val text = runCatching {
+            MediaMetadataRetriever().use {
+                it.setDataSource(context, video)
+                it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)
+            }
+        }.getOrNull()
+        val numbers = text?.let { Regex("[+-][0-9.]+").findAll(it).map { n -> n.value.toFloat() }.toList() }
+        // Android does not read the place when it is noted the 3GPP way.
+        return if (numbers != null && numbers.size >= 2) numbers[0] to numbers[1] else Tags.place(context, video)
+    }
+
+    /** What the original says that [result] no longer does, or null. */
+    fun lost(context: Context, source: Uri, result: Uri): String? {
+        if (place(context, source) != null && place(context, result) == null) return "location"
+        val kept = Tags.read(context, result).map { it.key }.toSet()
+        if (Tags.read(context, source).any { it.key !in kept }) return "camera details"
+        val before = soundStartUs(context, source) ?: return null
+        val after = soundStartUs(context, result) ?: return "sound"
+        return "sound timing".takeIf { kotlin.math.abs(after - before) > 10_000 }
+    }
+
+    private fun soundStartUs(context: Context, video: Uri): Long? {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, video, null)
+            extractor.selectFirst("audio/")?.let { extractor.sampleTime }
+        } finally {
+            extractor.release()
+        }
+    }
+
     fun join(context: Context, source: Uri, sections: List<File>, target: File, ordinary: Boolean = false) {
         val retriever = MediaMetadataRetriever()
         val extractor = MediaExtractor()
@@ -362,10 +395,7 @@ object Joiner {
 
             val (width, height, rotation) = File(sections.first().parentFile, "format").readText().split(' ').map { it.toInt() }
             muxer.addMetadataEntry(Mp4OrientationData(rotation))
-            tag(MediaMetadataRetriever.METADATA_KEY_LOCATION)?.let { text ->
-                val numbers = Regex("[+-][0-9.]+").findAll(text).map { it.value.toFloat() }.toList()
-                if (numbers.size >= 2) muxer.addMetadataEntry(Mp4LocationData(numbers[0], numbers[1]))
-            }
+            place(context, source)?.let { muxer.addMetadataEntry(Mp4LocationData(it.first, it.second)) }
             tag(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { text ->
                 val parser = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
                 runCatching { parser.parse(text) }.getOrNull()?.let {
@@ -391,7 +421,7 @@ object Joiner {
                     if (n < 0) break
                     buffer.position(0)
                     buffer.limit(n)
-                    muxer.writeSampleData(track, buffer, BufferInfo(extractor.sampleTime.coerceAtLeast(0), n, C.BUFFER_FLAG_KEY_FRAME))
+                    muxer.writeSampleData(track, buffer, BufferInfo(extractor.sampleTime, n, C.BUFFER_FLAG_KEY_FRAME))
                     extractor.advance()
                 }
             }

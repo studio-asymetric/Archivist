@@ -2,7 +2,8 @@
 
 export const MAX_BODY = 128 * 1024
 
-const LIMITS = { version: 40, android: 40, phone: 80, note: 2000, log: 60_000 }
+const LIMITS = { version: 40, android: 40, phone: 80, note: 2000, log: 60_000, crash: 20_000 }
+const LONG = ['note', 'log', 'crash']
 
 // The app should never put these in a log. This is the safety net for when it does by mistake.
 const PRIVATE = [
@@ -26,9 +27,24 @@ export function parse(body) {
     if (typeof value !== 'string' || value.length > max) return null
     // No control characters except new lines and tabs, and one line only for the short fields.
     const clean = value.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim()
-    report[key] = key === 'note' || key === 'log' ? clean : clean.replace(/\s+/g, ' ')
+    report[key] = LONG.includes(key) ? clean : clean.replace(/\s+/g, ' ')
   }
-  if (!report.log && !report.note) return null
+  if (!report.log && !report.note && !report.crash) return null
   report.log = scrub(report.log)
+  report.crash = scrub(report.crash)
   return report
+}
+
+/**
+ * What makes two crashes the same: the app version, the kinds of error and where they happened.
+ * Messages and line numbers are left out, because they can differ between two runs of one problem.
+ */
+export function sameness({ version, crash }) {
+  const lines = crash.split('\n').map((l) => l.trim()).filter(Boolean)
+  const parts = lines.flatMap((line, i) => {
+    if (line.startsWith('at ')) return [line.replace(/\(.*$/, '').replace(/\$\$?\w*Lambda.*$/, '$lambda')]
+    if (i === 0 || line.startsWith('Caused by:')) return [line.replace(/^Caused by:\s*/, '').split(':')[0]]
+    return []
+  })
+  return [version, ...parts.slice(0, 30)].join('\n')
 }

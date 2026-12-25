@@ -4,7 +4,7 @@ import { randomInt, createHash, timingSafeEqual } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import nodemailer from 'nodemailer'
-import { MAX_BODY, parse } from './report.js'
+import { MAX_BODY, parse, sameness } from './report.js'
 
 const HOUR = 3600_000
 const DAY = 24 * HOUR
@@ -69,11 +69,20 @@ export function start({ data, port, password, send, site = '', retry = 5 * 60_00
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, at INTEGER NOT NULL, version TEXT, android TEXT,
       phone TEXT, note TEXT, log TEXT, mailed INTEGER NOT NULL DEFAULT 0)`)
+  // Added later. "same" is the same for every repeat of one crash, and "seen" counts them.
+  const columns = db.prepare('PRAGMA table_info(reports)').all().map((c) => c.name)
+  for (const [name, type] of [['crash', "TEXT NOT NULL DEFAULT ''"], ['same', 'TEXT'], ['seen', 'INTEGER NOT NULL DEFAULT 1']]) {
+    if (!columns.includes(name)) db.exec(`ALTER TABLE reports ADD COLUMN ${name} ${type}`)
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_per_crash ON reports (same) WHERE same IS NOT NULL')
   const files = Object.fromEntries(Object.entries(STATIC).map(([path, [file, type]]) =>
     [path, { type, body: readFileSync(new URL(`public/${file}`, import.meta.url)) }]))
 
-  const perSender = limiter(6, HOUR)
-  const everyone = limiter(200, DAY)
+  // Crashes are counted apart, so a phone that keeps crashing can still send a report by hand.
+  const limits = {
+    report: { sender: limiter(6, HOUR), everyone: limiter(200, DAY) },
+    crash: { sender: limiter(20, HOUR), everyone: limiter(1000, DAY) },
+  }
   const wrongPasswords = limiter(10, HOUR)
 
   let mailing = false
@@ -84,15 +93,20 @@ export function start({ data, port, password, send, site = '', retry = 5 * 60_00
     try {
       for (const r of db.prepare('SELECT * FROM reports WHERE mailed = 0 ORDER BY at').all()) {
         await send({
-          subject: `Archivist problem ${r.id}: ${r.phone || 'unknown phone'}`,
+          subject: `Archivist ${r.crash ? 'crash' : 'problem'} ${r.id}${r.seen > 1 ? `, ${r.seen} times` : ''}: ${r.phone || 'unknown phone'}`,
           text: [
-            r.note ? `They wrote:\n${r.note}` : 'They wrote nothing.',
+            r.crash
+              ? `Archivist crashed and sent this by itself.${r.seen > 1 ? ` It has now happened ${r.seen} times. The details are from the first time.` : ' You get another email if it happens 10, 100 or 1000 times.'}`
+              : r.note ? `They wrote:\n${r.note}` : 'They wrote nothing.',
             `Report ${r.id}, ${when(r.at)}\nPhone: ${r.phone}\nAndroid: ${r.android}\nArchivist: ${r.version}`,
+            r.crash && `Crash:\n${r.crash}`,
             `Log:\n${r.log || '(empty)'}`,
             site && `All reports: ${site}/reports`,
           ].filter(Boolean).join('\n\n'),
         })
-        db.prepare('UPDATE reports SET mailed = 1 WHERE id = ?').run(r.id)
+        db.prepare('UPDATE reports SET mailed = 1 WHERE id = ? AND seen = ?').run(r.id, r.seen)
+        // Seen again while the email went out. Only 10, 100 and so on need another one.
+        db.prepare('UPDATE reports SET mailed = 1 WHERE id = ? AND seen NOT IN (10, 100, 1000, 10000)').run(r.id)
       }
     } catch (e) {
       // The code only: a full mail error can hold addresses.
@@ -108,10 +122,15 @@ export function start({ data, port, password, send, site = '', retry = 5 * 60_00
   const timers = [setInterval(mail, retry), setInterval(tidy, HOUR)]
 
   function add(report) {
+    const same = report.crash ? hash(sameness(report)).toString('hex') : null
+    const known = same && db.prepare(`UPDATE reports SET seen = seen + 1, at = ?,
+      mailed = CASE WHEN seen + 1 IN (10, 100, 1000, 10000) THEN 0 ELSE mailed END
+      WHERE same = ? RETURNING id`).get(Date.now(), same)
+    if (known) return known.id
     const letters = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
     const id = Array.from({ length: 6 }, () => letters[randomInt(letters.length)]).join('')
-    db.prepare('INSERT INTO reports (id, at, version, android, phone, note, log) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, Date.now(), report.version, report.android, report.phone, report.note, report.log)
+    db.prepare('INSERT INTO reports (id, at, version, android, phone, note, log, crash, same) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, Date.now(), report.version, report.android, report.phone, report.note, report.log, report.crash, same)
     return id
   }
 
@@ -121,9 +140,9 @@ export function start({ data, port, password, send, site = '', retry = 5 * 60_00
 <title>Archivist reports</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
 <main><h1>Problem reports</h1><p>${rows.length || 'No'} report${rows.length === 1 ? '' : 's'}. Each is deleted after ${KEEP_DAYS} days.</p>
 ${send ? '' : '<p class="warn">Email is not set up yet. Reports are kept here and will be emailed once it is.</p>'}
-${rows.map((r) => `<details class="card"><summary><b>${html(r.note.slice(0, 120) || 'No message')}</b>
-<small>${r.id} · ${html(r.phone)} · Android ${html(r.android)} · Archivist ${html(r.version)} · ${when(r.at)}${r.mailed ? '' : ' · not emailed'}</small></summary>
-${r.note.length > 120 ? `<p>${html(r.note)}</p>` : ''}<pre>${html(r.log)}</pre></details>`).join('\n')}</main></html>`
+${rows.map((r) => `<details class="card"><summary><b>${html(r.crash ? `Crash: ${r.crash.split('\n')[0].slice(0, 160)}` : r.note.slice(0, 120) || 'No message')}</b>
+<small>${r.id} · ${html(r.phone)} · Android ${html(r.android)} · Archivist ${html(r.version)} · ${when(r.at)}${r.seen > 1 ? ` · ${r.seen} times` : ''}${r.mailed ? '' : ' · not emailed'}</small></summary>
+${r.note.length > 120 ? `<p>${html(r.note)}</p>` : ''}<pre>${html([r.crash, r.log].filter(Boolean).join('\n\n'))}</pre></details>`).join('\n')}</main></html>`
   }
 
   const server = createServer((req, res) => {
@@ -139,7 +158,6 @@ ${r.note.length > 120 ? `<p>${html(r.note)}</p>` : ''}<pre>${html(r.log)}</pre><
       if (req.method !== 'POST') return reply(405, { error: 'Use POST.' })
       // Browsers refuse to send this type from another site without asking first, and we never say yes.
       if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return reply(415, { error: 'Send JSON.' })
-      if (perSender.full(sender) || everyone.full('all')) return reply(429, { error: 'Too many reports. Try again later.' })
       const parts = []
       let size = 0
       req.on('data', (part) => {
@@ -150,8 +168,10 @@ ${r.note.length > 120 ? `<p>${html(r.note)}</p>` : ''}<pre>${html(r.log)}</pre><
         if (size > MAX_BODY) return reply(413, { error: 'The report is too long.' })
         const report = parse(Buffer.concat(parts).toString('utf8'))
         if (!report) return reply(400, { error: 'This is not a valid report.' })
-        perSender.add(sender)
-        everyone.add('all')
+        const limit = report.crash ? limits.crash : limits.report
+        if (limit.sender.full(sender) || limit.everyone.full('all')) return reply(429, { error: 'Too many reports. Try again later.' })
+        limit.sender.add(sender)
+        limit.everyone.add('all')
         reply(201, { id: add(report) })
         mail()
       })

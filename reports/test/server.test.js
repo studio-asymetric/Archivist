@@ -1,5 +1,9 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { start } from '../server.js'
 import { scrub } from '../report.js'
 
@@ -88,6 +92,59 @@ test('private details are removed from the log', () => {
   for (const secret of ['external', 'Anna', 'DCIM', 'PXL', '48.14', 'a@b.sk']) assert.ok(!clean.includes(secret), clean)
   const useful = 'java.lang.IllegalStateException: codec c2.exynos.hevc 3840x2160 29.97 fps\n\tat app.archivist.Encoder.encode(Encoder.kt:135)'
   assert.equal(scrub(useful), useful)
+})
+
+const crash = (extra = '', line = 135, version = '1.0') => ({
+  version, android: '16', phone: 'Google Pixel 9', log: 'started',
+  crash: `java.lang.IllegalStateException: codec failed ${extra}\n\tat app.archivist.Encoder.encode(Encoder.kt:${line})\nCaused by: java.io.IOException: ${extra}\n\tat app.archivist.Media.open(Media.kt:20)`,
+})
+
+test('repeats of one crash make one report and few emails', async () => {
+  const sent = []
+  const s = await run({ send: async (m) => sent.push(m) })
+  const ids = new Set()
+  for (let i = 0; i < 10; i++) {
+    const answer = await s.post(crash(`try ${i}`, 130 + i))
+    assert.equal(answer.status, 201)
+    ids.add((await answer.json()).id)
+    await settle()
+  }
+  assert.equal(ids.size, 1)
+  assert.deepEqual(sent.map((m) => /10 times/.test(m.subject)), [false, true])
+  assert.match(sent[0].subject, /crash/)
+  assert.match(sent[0].text, /Encoder\.encode/)
+  await s.post(crash('', 135, '1.1'))
+  await s.post({ ...crash(), crash: 'java.lang.OutOfMemoryError\n\tat app.archivist.Video.read(Video.kt:3)' })
+  await settle()
+  assert.equal(sent.length, 4)
+})
+
+test('a crashing phone can still send a report by hand', async () => {
+  const s = await run()
+  for (let i = 0; i < 20; i++) assert.equal((await s.post(crash())).status, 201)
+  assert.equal((await s.post(crash())).status, 429)
+  assert.equal((await s.post(report)).status, 201)
+})
+
+test('private details are removed from a crash too', async () => {
+  const s = await run()
+  await s.post(crash('/storage/emulated/0/DCIM/Anna.mp4'))
+  const row = s.app.db.prepare('SELECT * FROM reports').get()
+  assert.ok(!/Anna|DCIM/.test(row.crash), row.crash)
+})
+
+test('a database from the first version still opens', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'reports-')), 'old.sqlite')
+  const old = new DatabaseSync(file)
+  old.exec(`CREATE TABLE reports (id TEXT PRIMARY KEY, at INTEGER NOT NULL, version TEXT, android TEXT,
+    phone TEXT, note TEXT, log TEXT, mailed INTEGER NOT NULL DEFAULT 0)`)
+  old.prepare("INSERT INTO reports VALUES ('OLDONE', ?, '1', '16', 'p', 'n', 'l', 0)").run(Date.now())
+  old.close()
+  const sent = []
+  const s = await run({ data: file, send: async (m) => sent.push(m) })
+  await settle()
+  assert.match(sent[0].subject, /problem OLDONE/)
+  assert.equal((await s.post(crash())).status, 201)
 })
 
 test('old reports are deleted', async () => {

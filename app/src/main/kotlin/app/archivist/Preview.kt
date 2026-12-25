@@ -36,7 +36,7 @@ import java.util.Date
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-fun Preview(video: Video, chosen: Boolean, select: () -> Unit, compress: () -> Unit, close: () -> Unit) {
+fun Preview(video: Video, item: Item?, chosen: Boolean, select: (() -> Unit)?, compress: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -71,10 +71,26 @@ fun Preview(video: Video, chosen: Boolean, select: () -> Unit, compress: () -> U
                 containerColor = Color.Black,
                 sheetContent = {
                     Column {
-                        if (video.supported) {
-                            Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Pill(if (chosen) "Selected" else "Select", chosen, select)
+                        // Only what makes sense for where this video stands.
+                        Rules.standing(item?.status, item?.urgent == true)?.let {
+                            Text(
+                                it, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)
+                                    .background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
+                                color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (video.supported && Rules.canCompress(item?.status)) {
+                                if (select != null) Pill(if (chosen) "Selected" else "Select", chosen, select)
                                 Pill("Compress now", false, compress)
+                            }
+                            if (item != null && Rules.canTakeOut(item.status)) {
+                                if (item.urgent) Pill("Finish tonight", false) { Scheduler.finishTonight(context, item.id); close() }
+                                Pill("Take out of queue", false) {
+                                    Store.get(context).save(item.copy(status = Status.SKIPPED, note = "You removed it"))
+                                    Encoder.drop(context, item)
+                                    close()
+                                }
                             }
                         }
                         Details(video, player, open) {

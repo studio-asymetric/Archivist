@@ -1,0 +1,303 @@
+package app.archivist
+
+import android.content.Context
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import java.io.File
+import android.util.Log
+import android.os.SystemClock
+import android.media.MediaMetadataRetriever
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** One video being worked on: what is happening, the parts already made, and what can be done. */
+@Composable
+fun Inspect(id: Long, close: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val store = remember { Store.get(context) }
+    var item by remember { mutableStateOf(store.byId(id)) }
+    var parts by remember { mutableStateOf<Parts?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var confirm by remember { mutableStateOf(false) }
+    val running by NightWorker.running.collectAsState()
+    var jump by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(id) {
+        while (true) {
+            item = store.byId(id)
+            parts = item?.let { found -> withContext(Dispatchers.IO) { playable(context, found) } }
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    // The copies made for watching go when the screen does.
+    DisposableEffect(id) { onDispose { folder(context, id).deleteRecursively() } }
+
+    FullPage(close) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Title("Inspect", close)
+            val video = item
+            if (video == null) {
+                Text("This video is no longer in the queue.")
+                return@Column
+            }
+            val active = running?.takeIf { it.id == id }
+            val finished = video.status == Status.REVIEW
+            val have = parts
+            Text(video.name, style = MaterialTheme.typography.titleMedium)
+
+            Panel {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val share = active?.done ?: if (finished) 1f else have?.share ?: 0f
+                    Text(
+                        when {
+                            finished -> "Finished. Check it in Review."
+                            video.status == Status.PAUSED -> "Paused"
+                            video.status == Status.SKIPPED -> video.note ?: "Not compressed"
+                            active != null -> (if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now)
+                            else -> "Waiting for its turn"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
+                    if (!finished) {
+                        if (have != null && have.files.isNotEmpty()) {
+                            Fact("Parts done", "${have.files.size} of ${have.total}")
+                            Fact("Size so far", size(have.files.sumOf { it.length() }))
+                            Fact("The original, for those parts", "about ${size(video.size * have.files.size / have.total)}")
+                        }
+                        active?.pace(now, video.durationMs)?.let { Fact("One second of video takes", it) }
+                        val spec = NightWorker.specFor(context, video)
+                        Fact("Effort", if (spec.software) spec.effort.replaceFirstChar(Char::uppercase) else "Video chip")
+                        val (w, h) = spec.outputSize(video.width, video.height)
+                        Fact("Picture", "$w × $h")
+                    } else {
+                        Fact("Size", "${size(video.size)} → ${size(video.outputSize)}")
+                    }
+                }
+            }
+
+            if (!finished && have != null) Filmstrip(video, have, active != null) { jump = it }
+
+            if (!finished) {
+                if (have == null || have.files.isEmpty()) {
+                    Text(
+                        "The first part is not ready yet. Once it is, you can watch it here and compare it with the original.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    PartsPlayer(video, have, jump)
+                }
+                val waiting = video.status == Status.PLANNED || video.status == Status.ENCODING
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (waiting) Button(onClick = { Scheduler.pause(context) }) { Text("Pause") }
+                    if (video.status == Status.PAUSED) Button(onClick = {
+                        if (Scheduler.paused(context)) Scheduler.resume(context) else {
+                            store.save(video.copy(status = Status.PLANNED))
+                            if (video.urgent) Scheduler.startNow(context) else Scheduler.startNight(context)
+                        }
+                    }) { Text("Resume") }
+                    if (video.urgent && (waiting || video.status == Status.PAUSED)) {
+                        OutlinedButton(onClick = { Scheduler.finishTonight(context, id) }) { Text("Finish tonight") }
+                    }
+                    if (video.status != Status.SKIPPED) TextButton(onClick = { confirm = true }) { Text("Remove") }
+                }
+                if (waiting) Text("Pause stops all compressing. Finished parts are kept.", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+        if (confirm) AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Remove from the queue?") },
+            text = { Text("The finished parts are thrown away. The video itself is not touched.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    item?.let {
+                        store.save(it.copy(status = Status.SKIPPED, note = "You removed it"))
+                        Encoder.drop(context, it)
+                    }
+                    close()
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun Fact(name: String, value: String) = Row {
+    Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    Text(value, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** Plays the finished parts one after another, or the same stretch of the original. */
+@Composable
+private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
+    val context = LocalContext.current
+    var original by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ALL
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) { failed = true }
+            })
+            playWhenReady = false
+        }
+    }
+    var playing by remember { mutableStateOf(false) }
+    // Where in the video the player is, so switching compares the same moment.
+    var at by remember { mutableLongStateOf(0) }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
+
+    LaunchedEffect(original, parts.files.size, jump) {
+        jump?.let { at = it; player.clearMediaItems() }
+        failed = false
+        if (player.mediaItemCount > 0) {
+            at = if (player.currentMediaItem?.localConfiguration?.tag == "original") player.currentPosition
+            else player.currentMediaItemIndex * parts.lengthMs + player.currentPosition
+        }
+        if (original) {
+            val end = minOf(parts.files.size * parts.lengthMs, item.durationMs)
+            val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(end).build()
+            player.setMediaItem(MediaItem.Builder().setUri(item.uri).setTag("original").setClippingConfiguration(clip).build(), at.coerceAtMost(end))
+        } else {
+            val index = (at / parts.lengthMs).toInt().coerceAtMost(parts.files.size - 1)
+            player.setMediaItems(parts.files.map { MediaItem.fromUri(Uri.fromFile(it)) }, index, at - index * parts.lengthMs)
+        }
+        player.prepare()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val ratio = if (item.height > 0) item.width.toFloat() / item.height else 16f / 9
+        Box(
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).aspectRatio(ratio.coerceIn(0.5f, 2.4f))
+                .clip(RoundedCornerShape(16.dp)).background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView({ PlayerView(it).apply { this.player = player; useController = false } }, Modifier.fillMaxSize())
+            // A tap plays or stops; holding shows the original until let go.
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { playing = !playing; player.playWhenReady = playing },
+                    onLongPress = { original = true },
+                    onPress = { tryAwaitRelease(); original = false },
+                )
+            })
+            if (!playing && !failed) {
+                Icon(
+                    painterResource(R.drawable.ic_play), "Play", tint = Color.White,
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(12.dp).size(36.dp),
+                )
+            }
+            Text(
+                if (original) "Original" else "Compressed", color = Color.White, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+            if (failed) Text("This phone cannot play it", color = Color.White)
+        }
+        Text("Hold the picture to see the original. Sound comes when the video is finished.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun folder(context: Context, id: Long) = File(context.cacheDir, "inspect/$id")
+
+/** The finished parts, each as a file that can be played and read frames from. */
+private fun playable(context: Context, item: Item): Parts? {
+    val parts = Encoder.parts(context, item) ?: return null
+    val spec = NightWorker.specFor(context, item)
+    val folder = folder(context, item.id).apply { mkdirs() }
+    val files = parts.files.mapNotNull { section ->
+        val copy = File(folder, "${section.parentFile?.name}-${section.name}.mp4")
+        if (!copy.exists()) {
+            runCatching { Joiner.playable(context, item.uri, section, copy, spec.sdr) }
+                .onFailure { Log.w("Archivist", "Cannot show a part", it) }
+        }
+        copy.takeIf { it.exists() }
+    }
+    return Parts(files, parts.total, parts.lengthMs)
+}
+
+private const val FRAMES = 8
+
+/**
+ * The whole video in [FRAMES] pictures. Those already compressed show a frame from the result; the
+ * one being worked on moves. Each picture is read once, from a single key frame, so it costs the
+ * compression next to nothing.
+ */
+@Composable
+private fun Filmstrip(item: Item, parts: Parts, working: Boolean, pick: (Long) -> Unit) {
+    val frames = remember { mutableStateMapOf<Int, ImageBitmap>() }
+    val doneMs = minOf(parts.files.size * parts.lengthMs, item.durationMs)
+    val step = item.durationMs / FRAMES
+    LaunchedEffect(parts.files.size) {
+        withContext(Dispatchers.IO) {
+            for (i in 0 until FRAMES) {
+                val at = i * step + step / 2
+                if (i in frames || at >= doneMs) continue
+                val file = parts.files.getOrNull((at / parts.lengthMs).toInt()) ?: continue
+                val began = SystemClock.elapsedRealtime()
+                frame(file, (at % parts.lengthMs) * 1000)?.let { frames[i] = it.asImageBitmap() }
+                Log.i("Archivist", "Filmstrip frame in ${SystemClock.elapsedRealtime() - began} ms")
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (i in 0 until FRAMES) {
+            val picture = frames[i]
+            val current = picture == null && i * step <= doneMs && doneMs < (i + 1) * step + step / 2
+            Box(
+                Modifier.weight(1f).aspectRatio(0.6f).clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .clickable(enabled = picture != null, onClickLabel = "Show this moment") { pick(i * step + step / 2) },
+            ) {
+                if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else if (current && working) WorkingField(Modifier.fillMaxSize(), seed = item.id.toFloat())
+            }
+        }
+    }
+}
+
+private fun frame(file: File, us: Long): Bitmap? = runCatching {
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(file.path)
+        retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240)
+    } finally {
+        retriever.release()
+    }
+}.getOrNull()

@@ -28,6 +28,13 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
     fun secondsLeft(now: Long): Long? =
         if (done - from < 0.03f) null else ((now - since) * (1 - done) / (done - from)).toLong() / 1000
 
+    /** How long one second of video takes at the current pace, once that can be told. */
+    fun pace(now: Long, durationMs: Long): String? {
+        if (done - from < 0.03f || durationMs <= 0) return null
+        val seconds = (now - since) / ((done - from) * durationMs)
+        return if (seconds < 10) "%.1f seconds".format(seconds) else "${seconds.toInt()} seconds"
+    }
+
     fun describe(now: Long): String =
         "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
 }

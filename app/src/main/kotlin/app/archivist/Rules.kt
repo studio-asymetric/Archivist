@@ -36,6 +36,26 @@ object Rules {
         return test(effort) * if (off.isNotEmpty()) off.average().toFloat() else if (hdr) 0.27f else 1f
     }
 
+    /** What can be done with a video, by where it stands. Every screen that offers it asks here. */
+    fun canCompress(status: Status?) = status !in setOf(Status.ENCODING, Status.REVIEW, Status.REPLACING, Status.DONE)
+
+    /** Waiting for its turn, so it can be taken out again. */
+    fun canTakeOut(status: Status?) = status == Status.PLANNED || status == Status.PAUSED
+
+    /** A short line about where it stands, or null when it has not been touched. */
+    fun standing(status: Status?, urgent: Boolean): String? = when (status) {
+        null -> null
+        Status.PLANNED -> if (urgent) "Up next" else "In tonight's queue"
+        Status.ENCODING -> "Compressing now"
+        Status.PAUSED -> "Paused"
+        Status.REVIEW -> "Waiting for your check under Review"
+        Status.REPLACING -> "Being replaced"
+        Status.DONE -> "Already compressed"
+        Status.SKIPPED -> "Not compressed"
+        Status.REJECTED -> "You kept the original"
+        Status.RESTORED -> "Original put back"
+    }
+
     /** A watched folder includes the folders inside it. All paths end with a slash. */
     fun isWatched(folder: String, watched: Set<String>) = watched.any { folder.startsWith(it) }
 

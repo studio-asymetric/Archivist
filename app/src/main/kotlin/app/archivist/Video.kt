@@ -353,33 +353,8 @@ object Joiner {
             Tags.read(context, Media.original(context, source)).forEach(muxer::addMetadataEntry)
 
             var videoTrack = -1
-            val colour = if (ordinary) {
-                ColorInfo.Builder().setColorSpace(C.COLOR_SPACE_BT709).setColorRange(C.COLOR_RANGE_LIMITED)
-                    .setColorTransfer(C.COLOR_TRANSFER_SDR).build()
-            } else {
-                colourOf(extractor)
-            }
-            for (section in sections) {
-                DataInputStream(section.inputStream().buffered()).use { input ->
-                    val csd = ByteArray(input.readInt()).also(input::readFully)
-                    if (videoTrack < 0) {
-                        videoTrack = muxer.addTrack(
-                            Format.Builder()
-                                .setSampleMimeType(if (isHevc(csd)) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
-                                .setWidth(width).setHeight(height)
-                                .setColorInfo(colour)
-                                .setInitializationData(if (isHevc(csd)) listOf(csd) else splitH264(csd))
-                                .build(),
-                        )
-                    }
-                    while (true) {
-                        val time = try { input.readLong() } catch (_: java.io.EOFException) { break }
-                        val key = input.readBoolean()
-                        val data = ByteArray(input.readInt()).also(input::readFully)
-                        muxer.writeSampleData(videoTrack, ByteBuffer.wrap(data), BufferInfo(time, data.size, if (key) C.BUFFER_FLAG_KEY_FRAME else 0))
-                    }
-                }
-            }
+            val colour = if (ordinary) SDR else colourOf(extractor)
+            for (section in sections) videoTrack = append(muxer, section, videoTrack, width, height, colour)
 
             val audio = extractor.selectFirst("audio/")
             if (audio != null) {
@@ -401,6 +376,55 @@ object Joiner {
             extractor.release()
             retriever.release()
         }
+    }
+
+    /**
+     * One finished section as a file a player can open: picture only, starting at zero. The
+     * sections themselves are bare frames. Copying them takes no time worth mentioning.
+     */
+    fun playable(context: Context, source: Uri, section: File, target: File, ordinary: Boolean) {
+        val extractor = MediaExtractor()
+        val partial = File(target.path + ".tmp")
+        try {
+            extractor.setDataSource(context, source, null)
+            val (width, height, rotation) = File(section.parentFile, "format").readText().split(' ').map { it.toInt() }
+            FileOutputStream(partial).use { output ->
+                val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(output)).setAttemptStreamableOutputEnabled(false).build()
+                muxer.addMetadataEntry(Mp4OrientationData(rotation))
+                append(muxer, section, -1, width, height, if (ordinary) SDR else colourOf(extractor), fromZero = true)
+                muxer.close()
+            }
+            partial.renameTo(target)
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private val SDR get() = ColorInfo.Builder().setColorSpace(C.COLOR_SPACE_BT709).setColorRange(C.COLOR_RANGE_LIMITED)
+        .setColorTransfer(C.COLOR_TRANSFER_SDR).build()
+
+    /** Writes the frames of [section], adding the track first if [track] is -1, and returns it. */
+    private fun append(
+        muxer: Mp4Muxer, section: File, track: Int, width: Int, height: Int, colour: ColorInfo, fromZero: Boolean = false,
+    ): Int = DataInputStream(section.inputStream().buffered()).use { input ->
+        val csd = ByteArray(input.readInt()).also(input::readFully)
+        val videoTrack = if (track >= 0) track else muxer.addTrack(
+            Format.Builder()
+                .setSampleMimeType(if (isHevc(csd)) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
+                .setWidth(width).setHeight(height)
+                .setColorInfo(colour)
+                .setInitializationData(if (isHevc(csd)) listOf(csd) else splitH264(csd))
+                .build(),
+        )
+        var base = -1L
+        while (true) {
+            val time = try { input.readLong() } catch (_: java.io.EOFException) { break }
+            val key = input.readBoolean()
+            val data = ByteArray(input.readInt()).also(input::readFully)
+            if (base < 0) base = if (fromZero) time else 0
+            muxer.writeSampleData(videoTrack, ByteBuffer.wrap(data), BufferInfo((time - base).coerceAtLeast(0), data.size, if (key) C.BUFFER_FLAG_KEY_FRAME else 0))
+        }
+        videoTrack
     }
 
     private fun colourOf(source: MediaExtractor): ColorInfo {

@@ -113,4 +113,11 @@ class RulesTest {
         assertEquals(4f, Rules.blend(6f, 2f), 0.01f)
         assertEquals(2f, Rules.blend(0f, 2f), 0.01f)
     }
+
+    @Test fun a_video_is_only_offered_what_fits_its_state() {
+        assertTrue(Rules.canCompress(null))
+        listOf(Status.ENCODING, Status.REVIEW, Status.REPLACING, Status.DONE).forEach { assertFalse(Rules.canCompress(it)) }
+        assertEquals(listOf(Status.PLANNED, Status.PAUSED), Status.entries.filter(Rules::canTakeOut))
+        Status.entries.forEach { assertTrue(it.name, Rules.standing(it, false) != null) }
+    }
 }

@@ -130,14 +130,16 @@ object Scheduler {
     }
 
     /** Moves "compress now" videos into the night, with the same settings, so finished parts count. */
-    fun finishTonight(context: Context) {
+    fun finishTonight(context: Context, only: Long? = null) {
         val store = Store.get(context)
-        val moved = store.get(Status.PLANNED, Status.ENCODING, Status.PAUSED).filter { it.urgent }
+        val moved = store.get(Status.PLANNED, Status.ENCODING, Status.PAUSED).filter { it.urgent && (only == null || it.id == only) }
         WorkManager.getInstance(context).cancelUniqueWork(NOW_WORK)
         moved.forEach { store.save(it.copy(urgent = false, status = Status.PLANNED, spec = NightWorker.specFor(context, it).encode())) }
-        Settings(context).held = emptySet()
-        Notifications.cancelPaused(context)
+        Settings(context).held = Settings(context).held - moved.map { it.id.toString() }.toSet()
+        if (!paused(context)) Notifications.cancelPaused(context)
         Notifications.cancelProgress(context)
+        // The others still wanted now carry on.
+        if (store.get(Status.PLANNED, Status.ENCODING).any { it.urgent }) startNow(context)
         if (moved.isNotEmpty()) startNight(context)
     }
 

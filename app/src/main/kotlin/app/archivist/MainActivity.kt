@@ -1,5 +1,8 @@
 package app.archivist
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.AnimatedContent
@@ -284,7 +287,12 @@ private fun Status() {
     val store = Store.get(context)
     // A video that has just finished stays for a moment, with what it saved.
     val justDone = last?.takeIf { it.fresh(now) }?.let { store.byId(it.id) }?.takeIf { it.status == Status.REVIEW }
-    Panel {
+    val paused = items(Status.PAUSED)
+    var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
+    inspecting?.let { Inspect(it) { inspecting = null } }
+    // What a tap opens: the video being worked on, else one that was paused.
+    val open = active?.id ?: paused.firstOrNull()?.id
+    Panel(Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = open != null) { inspecting = open }) {
         AnimatedContent(
             if (justDone != null) "done" else if (active != null) "working" else "idle",
             transitionSpec = { fadeIn(tween(300, delayMillis = 90)) togetherWith fadeOut(tween(150)) }, label = "status",
@@ -310,9 +318,11 @@ private fun Status() {
                         Text(shownActive.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val progress by animateFloatAsState(shownActive.done, tween(900, easing = LinearEasing), label = "progress")
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        Text("Tap to look inside", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     } else {
                         val title = when {
                             waiting.any { it.urgent } -> "Starting…"
+                            waiting.isEmpty() && paused.isNotEmpty() -> "Paused. Tap to look inside."
                             waiting.isNotEmpty() -> "Waiting until the phone is charging and left alone"
                             else -> "Nothing is being compressed"
                         }

@@ -17,6 +17,11 @@ import kotlin.math.roundToInt
 
 class Skip(message: String) : Exception(message)
 
+/** Finished sections of one video: the files in order, how many there will be, and each one's length. */
+class Parts(val files: List<java.io.File>, val total: Int, val lengthMs: Long) {
+    val share get() = files.size.toFloat() / total
+}
+
 /** Compresses one video in sections, joins them and checks the result. */
 object Encoder {
     const val NO_SPACE = "Not enough free space"
@@ -57,6 +62,21 @@ object Encoder {
 
     /** True if finished sections from an earlier turn are waiting. */
     fun started(context: Context, item: Item, spec: Spec) = workDir(context, item, spec).exists()
+
+    private fun dirs(context: Context, item: Item) =
+        outputDir(context).listFiles { f -> f.isDirectory && f.name.startsWith("${item.id}-") }.orEmpty()
+
+    /** The finished sections of a video that is part way through, or null if none have been started. */
+    fun parts(context: Context, item: Item): Parts? {
+        val dir = dirs(context, item).maxByOrNull { it.lastModified() } ?: return null
+        val length = runCatching { File(dir, "length").readText().toLong() }.getOrNull()?.takeIf { it > 0 } ?: return null
+        val total = ((item.durationMs * 1000 + length - 1) / length).toInt().coerceAtLeast(1)
+        val files = generateSequence(0) { it + 1 }.map { File(dir, "section-%05d".format(it)) }.takeWhile { it.exists() }.toList()
+        return Parts(files, total, length / 1000)
+    }
+
+    /** Throws away what was made of a video that is no longer wanted. */
+    fun drop(context: Context, item: Item) = dirs(context, item).forEach { it.deleteRecursively() }
 
     fun checkSpace(context: Context, item: Item) {
         val needed = item.size + 500_000_000

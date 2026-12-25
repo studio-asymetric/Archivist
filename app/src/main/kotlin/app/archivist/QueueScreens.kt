@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -84,6 +85,14 @@ fun Queue(back: () -> Unit) {
     val check = rememberBatteryCheck()
     var effort by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<Item?>(null) }
+    var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
+    inspecting?.let { Inspect(it) { inspecting = null } }
+    // A waiting video opens like it does under Videos.
+    var viewing by remember { mutableStateOf<Pair<Item, Video>?>(null) }
+    viewing?.let { (opened, video) ->
+        Preview(video, store.byId(opened.id), false, select = null, compress = { viewing = null; asking = opened }) { viewing = null }
+    }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -129,7 +138,19 @@ fun Queue(back: () -> Unit) {
                     else -> "Tonight, once charging and left alone"
                 }
                 // A row of its own: a ListItem would add a second side margin.
-                Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val inside = item.status == Status.ENCODING || item.status == Status.PAUSED
+                Row(
+                    Modifier.animateItem().fillMaxWidth()
+                        .clickable(onClickLabel = if (inside) "Look inside" else "Open") {
+                            if (inside) inspecting = item.id else scope.launch {
+                                val video = withContext(Dispatchers.IO) { Media.library(context).firstOrNull { it.uri == item.uri } }
+                                if (video != null) viewing = item to video
+                                else Toast.makeText(context, "This video is no longer on the phone", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     QueuePicture(item, if (ready) 1f else active?.done)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -140,14 +161,22 @@ fun Queue(back: () -> Unit) {
                             listOfNotNull(
                                 ("Compress now" to {
                                     asking = item
-                                }).takeIf { !item.urgent },
-                                (if (paused) "Resume" else "Pause") to {
-                                    store.save(item.copy(status = if (paused) Status.PLANNED else Status.PAUSED))
-                                    if (paused) { if (item.urgent) Scheduler.startNow(context) else Scheduler.startNight(context) }
+                                }).takeIf { !item.urgent && item.status != Status.ENCODING },
+                                // The one in progress pauses everything; a waiting one is only held back.
+                                (if (paused) "Resume" else if (item.status == Status.ENCODING) "Pause compressing" else "Hold back") to {
+                                    when {
+                                        item.status == Status.ENCODING -> Scheduler.pause(context)
+                                        !paused -> store.save(item.copy(status = Status.PAUSED))
+                                        else -> {
+                                            store.save(item.copy(status = Status.PLANNED))
+                                            if (item.urgent) Scheduler.startNow(context) else Scheduler.startNight(context)
+                                        }
+                                    }
                                 },
+                                ("Finish tonight" to { Scheduler.finishTonight(context, item.id) }).takeIf { item.urgent },
                                 ("Move up" to { swap(item, queue[index - 1]) }).takeIf { index > justDone.size },
                                 ("Move down" to { swap(item, queue[index + 1]) }).takeIf { index < queue.size - 1 },
-                                "Remove" to { store.save(item.copy(status = Status.SKIPPED, note = "You removed it")) },
+                                "Remove" to { store.save(item.copy(status = Status.SKIPPED, note = "You removed it")); Encoder.drop(context, item) },
                             ),
                         )
                 }
@@ -258,6 +287,8 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     val version by store.changes.collectAsState()
     val scope = rememberCoroutineScope()
     val check = rememberBatteryCheck()
+    var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
+    inspecting?.let { Inspect(it) { inspecting = null } }
     var all by remember { mutableStateOf<List<Video>?>(null) }
     var sort by remember { mutableStateOf(Sort.DATE) }
     var worthwhileOnly by remember { mutableStateOf(startWithOlder) }
@@ -282,7 +313,8 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         .sortedByDescending { if (sort == Sort.RATE) it.bitrate else if (sort == Sort.SIZE) it.size else it.created }
     // Anything can be picked for deleting; only supported ones can be compressed.
     val picked = shown.filter { it.uri in chosen }
-    val selected = picked.filter { it.supported }
+    // Finished ones and the one in progress can be picked for deleting, not compressed again.
+    val selected = picked.filter { it.supported && Rules.canCompress(known[it.uri]?.status) }
     // Picking a video checks it right away. Large selections wait for the button.
     var checkAll by remember { mutableStateOf(false) }
     val toCheck = selected.filter { predictions[it.uri] == null || predictions[it.uri] == CHECKING }
@@ -343,7 +375,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     var previewing by remember { mutableStateOf<Video?>(null) }
     previewing?.let { video ->
         Preview(
-            video, video.uri in chosen,
+            video, known[video.uri], video.uri in chosen,
             select = { chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri },
             compress = { previewing = null; chosen = setOf(video.uri); asking = true },
         ) { previewing = null }
@@ -398,19 +430,13 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
             groups.forEach { (month, videos) ->
                 if (month != null) item(month, { GridItemSpan(maxLineSpan) }, "month") { Heading(month) }
                 items(videos, { it.uri.toString() }, contentType = { "video" }) { video ->
-                    val badge = when (known[video.uri]?.status) {
-                        null -> null
-                        Status.DONE -> "compressed"
-                        Status.REVIEW -> "waiting for review"
-                        Status.SKIPPED, Status.REJECTED, Status.RESTORED -> "skipped"
-                        else -> when (known[video.uri]?.onTheWay()) {
-                            true -> "compressing now"
-                            false -> "up next"
-                            null -> "in the queue"
-                        }
-                    }
+                    val badge = Rules.standing(known[video.uri]?.status, known[video.uri]?.urgent == true)
                     val note = listOfNotNull(badge, "format not supported".takeIf { !video.supported })
-                    Tile(Modifier.animateItem(), video, note.joinToString(" · "), predictions[video.uri], video.uri in chosen, known[video.uri]?.onTheWay(), { previewing = video }) {
+                    Tile(Modifier.animateItem(), video, note.joinToString(" · "), predictions[video.uri], video.uri in chosen, known[video.uri]?.onTheWay(), {
+                        // The one being compressed opens what is happening to it.
+                        val item = known[video.uri]
+                        if (item?.status == Status.ENCODING || item?.status == Status.PAUSED) inspecting = item.id else previewing = video
+                    }) {
                         chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri
                     }
                 }

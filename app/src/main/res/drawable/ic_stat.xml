@@ -1,4 +1,6 @@
+<!-- The A mark for the status bar. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4,13 L12,4 L20,13" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="butt" android:strokeLineJoin="miter" />
-    <path android:pathData="M4,20.5 L12,11.5 L20,20.5" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="butt" android:strokeLineJoin="miter" />
+    <group android:translateX="1.40" android:translateY="2.40" android:scaleX="0.65" android:scaleY="0.65">
+        <path android:fillColor="#FFFFFF" android:pathData="M26.06,29.55h6.56L21.95,0h-11.21L0,29.55h6.62l2.27-6.48h14.91l2.27,6.48ZM10.55,18.29l4.7-13.46h2.17l4.7,13.46h-11.58Z" />
+    </group>
 </vector>

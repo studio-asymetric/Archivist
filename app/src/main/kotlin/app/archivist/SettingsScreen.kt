@@ -112,9 +112,18 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             Group("Originals")
             Section {
                 var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
-                Heading("Keep for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"} after replacing")
+                val days = keep.roundToInt()
+                Heading("Keep originals for $days ${if (days == 1) "day" else "days"}")
                 Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
-                Text("Until then you can restore them under Review, History. Your gallery does not show them.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (days == 0) "Originals are deleted right away. You can't undo a replacement."
+                    else "When you replace a video, Archivist keeps the original for this long, so you can undo it. After that, the original is deleted and the space is freed.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (days > 0) Text(
+                    "Undo under Review, History. Your gallery does not show originals. If you remove Archivist, they stay in Download/Archivist Originals.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
 
             // Android keeps this choice for the app and applies it everywhere, also to the system bars.
@@ -138,17 +147,28 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                     Text("Phone stops apps at night? Help for your brand")
                 }
             }
+            if (!first) OutlinedButton(onClick = { Report.send(context) }, modifier = Modifier.fillMaxWidth()) { Text("Send report") }
+            if (!first) Text(
+                "Opens your browser with what Archivist did lately: no videos, names or places. Nothing is sent until you press Send there. The app itself goes online only to check for a new version.",
+                Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
+            )
             // The licence asks that people are told what they got.
             if (!first) Text(
                 "Archivist ${BuildConfig.VERSION_NAME}. Free software (GPL 3) with the x265 encoder. No warranty.",
                 Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
             )
+            if (!first) {
+                var licences by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { licences = true }) { Text("Open source licences") }
+                if (licences) Licences { licences = false }
+            }
             if (first) Button(
                 enabled = readable && settings.folders.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 onClick = {
                     // Only videos from now on go into the automatic round; older ones are offered separately.
                     settings.since = System.currentTimeMillis() / 1000
+                    settings.keepOriginalDays = settings.keepOriginalDays
                     settings.setupDone = true
                     Scheduler.scheduleEvening(context)
                     ChargeWorker.schedule(context)

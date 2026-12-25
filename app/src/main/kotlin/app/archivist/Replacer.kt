@@ -1,5 +1,6 @@
 package app.archivist
 
+import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -16,7 +17,8 @@ import java.util.concurrent.TimeUnit
  * (name, folder, position). Order: copy the original, prove the copy, note it down,
  * overwrite, prove the result. At every moment one complete copy exists.
  *
- * Kept originals lie in the app's own storage, where no gallery can see them.
+ * Kept originals lie in Download/Archivist Originals under a name ending in ".original": galleries
+ * do not take them for videos, and they stay on the phone even if Archivist is uninstalled.
  *
  * The caller must already hold Android's write permission for the video.
  */
@@ -103,17 +105,17 @@ object Replacer {
         Store.get(context).save(item.copy(status = Status.REVIEW, backup = backup.takeUnless { whole }, note = why))
     }
 
-    /** Moves originals that an earlier version kept in the gallery out of sight. */
+    /** Moves originals that an earlier version kept in the gallery, or inside the app, to where they belong. */
     @Synchronized
     fun hideKept(context: Context) {
         val store = Store.get(context)
         for (item in store.get(Status.DONE)) {
-            val old = item.backup?.takeIf { it.scheme == "content" } ?: continue
+            val old = item.backup?.takeIf { it.scheme == "file" || "video" in it.pathSegments } ?: continue
             runCatching {
                 val hidden = keep(context, item, Media.original(context, old), item.originalHash!!)
                 store.save(item.copy(backup = hidden))
                 // Only now, with a proven copy noted down, does the visible one go.
-                context.contentResolver.delete(old, null, null)
+                drop(context, old)
             }
         }
     }
@@ -139,23 +141,32 @@ object Replacer {
         check(file.delete() || !file.exists()) { "could not delete the kept original" }
     }
 
-    /** Copies [source] into the app's own storage and proves the copy. */
+    /** Copies [source] into the folder of kept originals and proves the copy. */
     private fun keep(context: Context, item: Item, source: Uri, expected: String): Uri {
-        val folder = File(context.filesDir, "originals").apply { mkdirs() }
-        val copy = File(folder, "${item.id}-${expected.take(12)}.mp4")
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${item.name}.original")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, KEPT_FOLDER)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val copy = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "could not keep a copy" }
         try {
-            context.contentResolver.openInputStream(source)!!.use { input ->
-                java.io.FileOutputStream(copy).use { out ->
-                    input.copyTo(out, 1 shl 20)
-                    out.fd.sync()
+            resolver.openInputStream(source)!!.use { input ->
+                resolver.openFileDescriptor(copy, "w")!!.use { descriptor ->
+                    java.io.FileOutputStream(descriptor.fileDescriptor).use { out ->
+                        input.copyTo(out, 1 shl 20)
+                        out.fd.sync()
+                    }
                 }
             }
-            check(copy.inputStream().use(::hash) == expected) { "the kept copy does not match the original" }
+            check(hash(context, copy) == expected) { "the kept copy does not match the original" }
+            resolver.update(copy, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
-            copy.delete()
+            resolver.delete(copy, null, null)
             throw e
         }
-        return Uri.fromFile(copy)
+        return copy
     }
 
     private fun finish(context: Context, item: Item) {

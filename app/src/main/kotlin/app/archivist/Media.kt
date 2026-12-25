@@ -12,6 +12,9 @@ import android.provider.MediaStore
 
 const val ORIGINALS_FOLDER = "Movies/Archivist Originals/"
 
+/** Where kept originals lie now. */
+const val KEPT_FOLDER = "Download/Archivist Originals/"
+
 /** A video as the gallery knows it. */
 data class Video(
     val uri: Uri, val name: String, val folder: String, val size: Long, val durationMs: Long,
@@ -21,7 +24,7 @@ data class Video(
 }
 
 /** What the file itself says, beyond what the gallery knows. */
-data class Probe(val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int, val hlg: Boolean = false)
+data class Probe(val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int, val hlg: Boolean = false, val codec: String = "")
 
 object Media {
     fun permissions(): Array<String> = buildList {
@@ -47,7 +50,8 @@ object Media {
 
     /** The address that returns the untouched file, location included. */
     fun original(context: Context, uri: Uri): Uri =
-        if (uri.scheme == "content" && canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
+        // Only videos have their location hidden; a kept original is read as it is.
+        if ("video" in uri.pathSegments && canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
 
     /** Looks for new videos above the threshold and adds them to the plan. */
     fun scan(context: Context, since: Long = Settings(context).since) {
@@ -155,12 +159,14 @@ object Media {
             var width = 0
             var height = 0
             var videoTrack = -1
+            var codec = ""
             for (i in 0 until extractor.trackCount) {
                 val f = extractor.getTrackFormat(i)
                 val mime = f.getString(MediaFormat.KEY_MIME).orEmpty()
                 if (mime.startsWith("audio/")) audio++
                 if (mime.startsWith("video/") && videoTrack < 0) {
                     videoTrack = i
+                    codec = mime.removePrefix("video/")
                     width = f.getInteger(MediaFormat.KEY_WIDTH)
                     height = f.getInteger(MediaFormat.KEY_HEIGHT)
                     if (f.containsKey(MediaFormat.KEY_DURATION)) duration = f.getLong(MediaFormat.KEY_DURATION) / 1000
@@ -174,7 +180,7 @@ object Media {
                     hlg = !hdr && transfer == MediaFormat.COLOR_TRANSFER_HLG
                 }
             }
-            return Probe(fps, audio, hdr, duration, width, height, hlg)
+            return Probe(fps, audio, hdr, duration, width, height, hlg, codec)
         } finally {
             extractor.release()
         }

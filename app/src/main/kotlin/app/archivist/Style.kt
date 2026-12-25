@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlurEffect
@@ -41,7 +42,7 @@ import kotlin.math.sin
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val colours = MaterialTheme.colorScheme
     val edge = BorderStroke(1.dp, colours.outlineVariant)
-    val inside: @Composable () -> Unit = { Column(content = content) }
+    val inside: @Composable () -> Unit = { Column(Modifier.animateContentSize(), content = content) }
     if (onClick == null) {
         Surface(modifier.fillMaxWidth(), MaterialTheme.shapes.medium, colours.surfaceContainer, border = edge, content = inside)
     } else {

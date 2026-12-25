@@ -26,7 +26,11 @@ with tarfile.open(out + "/source.tar") as tar, zipfile.ZipFile(out + "/archivist
             z.writestr(m.name, tar.extractfile(m).read())
 PY
 version="0.1.$(git rev-list --count HEAD)"
+# What is new, in the words of the commits since the last release.
+git fetch -q --tags origin
+last=$(gh release list --limit 1 --json tagName -q '.[0].tagName // ""')
+news=$([ -n "$last" ] && git log --no-merges --format='- %s' "$last..HEAD" || echo "- First version")
 gh release create "v$version" "$out/archivist.apk" "$out/archivist-source.zip" \
   --target "$(git rev-parse HEAD)" --title "Archivist $version" \
-  --notes "Download **archivist.apk** and open it on an Android 11+ phone. Source: archivist-source.zip."
+  --notes "$(printf '**To install, download archivist.apk** (the other files are the source code). Needs Android 11 or newer.\n\nWhat is new:\n%s\n' "${NEWS:-$news}")"
 echo "Published $version"

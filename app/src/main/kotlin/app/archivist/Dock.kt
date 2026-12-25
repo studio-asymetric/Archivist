@@ -81,6 +81,28 @@ fun Dock(screen: String, backdrop: Backdrop, go: (String) -> Unit) {
     }
 }
 
+/** Room the update bar takes above the dock. */
+val BAR_SPACE = 60.dp
+
+/** A small pill above the dock that says a newer version is out. It waits to be asked. */
+@Composable
+fun UpdateBar(update: Update, backdrop: Backdrop, open: () -> Unit, later: () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    Surface(
+        Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 384.dp).fillMaxWidth().height(52.dp)
+            .shadow(10.dp, CircleShape).clip(CircleShape).frosted(backdrop),
+        shape = CircleShape,
+        color = colours.surfaceContainerLowest.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.72f else 1f),
+        border = BorderStroke(1.dp, colours.outlineVariant.copy(alpha = 0.6f)),
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Version ${update.version} is ready", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
+            Button(onClick = open) { Text("Update") }
+        }
+    }
+}
+
 /** Switches between the two halves of one place. */
 @Composable
 fun Halves(first: String, second: String, onSecond: Boolean, pick: (Boolean) -> Unit) {

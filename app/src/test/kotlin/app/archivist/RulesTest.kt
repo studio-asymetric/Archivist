@@ -8,6 +8,12 @@ import java.time.LocalTime
 class RulesTest {
     private val mb = 1_000_000L
 
+    @Test fun only_a_later_release_is_announced() {
+        assertTrue(Updates.newer("v0.1.40", 31))
+        assertFalse(Updates.newer("v0.1.31", 31))
+        assertFalse(Updates.newer("something else", 31))
+    }
+
     @Test fun dalibors_phone_footage_is_picked_up() =
         assertTrue(Rules.isAboveThreshold(5000 * mb, 600_000, 1920, 1080, 60f, 16_000_000))
 

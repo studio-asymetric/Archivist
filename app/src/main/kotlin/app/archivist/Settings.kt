@@ -106,9 +106,9 @@ class Settings(context: Context) {
         get() = LocalTime.ofSecondOfDay(prefs.getInt("wake", 7 * 3600).toLong())
         set(v) = prefs.edit().putInt("wake", v.toSecondOfDay()).apply()
 
-    /** One day unless chosen otherwise. */
+    /** A week to start with. Phones set up before that became the start keep their one day. */
     var keepOriginalDays: Int
-        get() = prefs.getInt("keepDays", 1)
+        get() = prefs.getInt("keepDays", if (setupDone) 1 else 7)
         set(v) = prefs.edit().putInt("keepDays", v).apply()
 
     /** Open question 3 in the spec: does ignoring the evening notification mean yes? */

@@ -94,7 +94,7 @@ class PipelineTest {
         assertEquals("recording date kept", originalDate, tag(video, MediaMetadataRetriever.METADATA_KEY_DATE))
         assertEquals("kept original is exact", originalHash, Replacer.hash(context, Media.original(context, done.backup!!)))
         assertEquals("same name", "sample.mp4", name(video))
-        assertEquals("the kept copy is out of the gallery's sight", "file", done.backup!!.scheme)
+        assertKeptOutOfTheGallery(done.backup!!)
 
         Replacer.restore(context, done)
         assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
@@ -114,6 +114,29 @@ class PipelineTest {
         ).forEach { assertEquals(it, before[it], after[it]) }
     }
 
+    /** In Download, where it outlives the app, and unknown to galleries as a video. */
+    private fun assertKeptOutOfTheGallery(kept: Uri) {
+        assertEquals(KEPT_FOLDER, row(kept)["relative_path"])
+        assertTrue(row(kept)["_display_name"]!!.endsWith(".original"))
+        context.contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(KEPT_FOLDER), null,
+        )!!.use { assertEquals("not listed among videos", 0, it.count) }
+    }
+
+    /** The report must be readable by the page, and say nothing about which videos there are. */
+    @Test fun the_report_holds_no_names_or_places() {
+        Report.error(context, "Could not compress", java.io.FileNotFoundException("/storage/emulated/0/DCIM/holiday.mp4 (denied)"))
+        val code = Report.link(context).toString().substringAfter("#r=")
+        assertTrue(code.matches(Regex("[A-Za-z0-9_-]+")))
+        val json = org.json.JSONObject(
+            java.util.zip.GZIPInputStream(android.util.Base64.decode(code, android.util.Base64.URL_SAFE).inputStream()).bufferedReader().readText(),
+        )
+        assertTrue(json.getString("log").contains("FileNotFoundException"))
+        assertFalse(json.getString("log").contains("holiday"))
+        listOf("version", "android", "phone").forEach { assertTrue(it, json.getString(it).isNotEmpty()) }
+    }
+
     private fun row(uri: Uri): Map<String, String?> = context.contentResolver.query(uri, null, null, null, null)!!.use { c ->
         c.moveToFirst()
         c.columnNames.indices.associate { c.getColumnName(it) to if (c.getType(it) == Cursor.FIELD_TYPE_BLOB) null else c.getString(it) }
@@ -130,7 +153,7 @@ class PipelineTest {
         Replacer.purge(context)
 
         val kept = store.get(Status.DONE).single().backup!!
-        assertEquals("file", kept.scheme)
+        assertKeptOutOfTheGallery(kept)
         assertNull("the visible copy is gone", Media.stat(context, visible))
         assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
     }
@@ -139,13 +162,13 @@ class PipelineTest {
         Media.scan(context, since = 0)
         NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
         Replacer.replace(context, store.get(Status.REVIEW).single())
-        val kept = File(store.get(Status.DONE).single().backup!!.path!!)
-        assertTrue(kept.exists())
+        val kept = store.get(Status.DONE).single().backup!!
+        assertNotNull(Media.stat(context, kept))
 
         context.contentResolver.delete(video, null, null)
         Replacer.forget(context, listOf(video))
 
-        assertFalse("kept original gone", kept.exists())
+        assertNull("kept original gone", Media.stat(context, kept))
         assertTrue(store.get(*Status.entries.toTypedArray()).isEmpty())
     }
 

@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
@@ -145,7 +147,8 @@ fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.
         }
     }
     Box(modifier) {
-        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        val shown by animateFloatAsState(if (image == null) 0f else 1f, tween(250), label = "picture")
+        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), alpha = shown, contentScale = ContentScale.Crop) }
     }
 }
 

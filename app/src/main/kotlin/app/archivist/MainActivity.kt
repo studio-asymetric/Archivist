@@ -1,5 +1,15 @@
 package app.archivist
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import android.content.Intent
 import android.os.Bundle
 import android.os.StatFs
@@ -64,12 +74,17 @@ class MainActivity : ComponentActivity() {
                 val dock = !setup && !inside
                 // The app's name belongs to the home screen only.
                 val named = !setup && screen == "home"
+                // Looked up as pages change; GitHub itself is asked at most once a day.
+                var update by remember { mutableStateOf<Update?>(null) }
+                LaunchedEffect(screen) { update = withContext(Dispatchers.IO) { Updates.check(app) } }
+                // Not during setup, and not while someone is deciding about videos.
+                val notice = update?.takeIf { dock && Place.of(screen) != Place.REVIEW }
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (named) HEADER else 0.dp
                 val backdrop = rememberBackdrop()
                 val page = MaterialTheme.colorScheme.background
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom else 0.dp, LocalTopSpace provides top) {
+                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom + (if (notice != null) BAR_SPACE else 0.dp) else 0.dp, LocalTopSpace provides top) {
                         Column(
                             Modifier.fillMaxSize().backdrop(backdrop, page).padding(bottom = if (dock) 0.dp else bottom).imePadding()
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -78,28 +93,55 @@ class MainActivity : ComponentActivity() {
                             if (setup) {
                                 SettingsScreen(first = true) { setup = false; screen = "home" }
                             } else {
-                                when (screen) {
-                                    "settings" -> SettingsScreen(first = false) {}
-                                    "queue", "tonight" -> Queue { screen = "home" }
-                                    "library", "older" -> key(screen) { Library(screen == "older") { screen = "queue" } }
-                                    "review", "history" -> {
-                                        val title: @Composable () -> Unit = {
-                                            Column {
-                                                Title("Review")
-                                                Halves("To check", "History", screen == "history") { screen = if (it) "history" else "review" }
-                                                Spacer(Modifier.height(8.dp))
+                                AnimatedContent(
+                                    screen, Modifier.fillMaxSize(),
+                                    transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(90)) },
+                                    contentKey = { if (it == "tonight") "queue" else it }, label = "page",
+                                ) { page ->
+                                    // Each page keeps its own room at the top while it fades, so nothing shifts.
+                                    val room = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (page == "home") HEADER else 0.dp
+                                    CompositionLocalProvider(LocalTopSpace provides room) {
+                                        when (page) {
+                                            "settings" -> SettingsScreen(first = false) {}
+                                            "queue", "tonight" -> Queue { screen = "home" }
+                                            "library", "older" -> Library(page == "older") { screen = "queue" }
+                                            "review", "history" -> {
+                                                val title: @Composable () -> Unit = {
+                                                    Column {
+                                                        Title("Review")
+                                                        Halves("To check", "History", page == "history") { screen = if (it) "history" else "review" }
+                                                        Spacer(Modifier.height(8.dp))
+                                                    }
+                                                }
+                                                if (page == "history") History(title) else Review(title)
                                             }
+                                            else -> Home(go)
                                         }
-                                        if (screen == "history") History(title) else Review(title)
                                     }
-                                    else -> Home(go)
                                 }
                             }
                         }
                     }
                     Box { Header(header, name = named) }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, backdrop, go) }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // What it showed stays on it while it slides away.
+                            val shown = remember { mutableStateOf<Update?>(null) }
+                            if (notice != null) shown.value = notice
+                            AnimatedVisibility(
+                                notice != null,
+                                enter = fadeIn(tween(500, delayMillis = 600)) + slideInVertically(tween(500, delayMillis = 600)) { it / 2 },
+                                exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 },
+                            ) {
+                                shown.value?.let {
+                                    UpdateBar(it, backdrop, open = { open(this@MainActivity, Intent.ACTION_VIEW, Updates.PAGE) }) {
+                                        Updates.dismiss(app, it)
+                                        update = null
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, backdrop, go) }
+                        }
                     }
                 }
             }
@@ -142,14 +184,14 @@ private fun Home(go: (String) -> Unit) {
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current + 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Status()
-        if (review.isNotEmpty()) {
+        Appearing(review.size.takeIf { it > 0 }) { count ->
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (review.size == 1) "Check 1 finished video" else "Check ${review.size} finished videos")
+                Text(if (count == 1) "Check 1 finished video" else "Check $count finished videos")
             }
         }
         val tonight = queue.count { !it.urgent && it.status != Status.PAUSED }
         Link("Queue", if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
-        if (older > 0) Link("Older videos", "$older could be compressed") { go("older") }
+        Appearing(older.takeIf { it > 0 }) { Link("Older videos", "$it could be compressed") { go("older") } }
 
         val kept = done.filter { it.backup != null }
         // Last night's result while it is news, otherwise everything so far.
@@ -160,10 +202,12 @@ private fun Home(go: (String) -> Unit) {
         Panel {
             Column(Modifier.fillMaxWidth().dots().padding(16.dp)) {
                 Text(if (lastNight) "Saved last night" else "Space freed", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    size(if (lastNight) settings.nightSaved else done.filter { it.backup == null }.sumOf { it.size - it.outputSize }),
-                    style = MaterialTheme.typography.displaySmall,
+                // Counts up to the new number rather than switching to it.
+                val saved by animateFloatAsState(
+                    (if (lastNight) settings.nightSaved else done.filter { it.backup == null }.sumOf { it.size - it.outputSize }).toFloat(),
+                    tween(900), label = "saved",
                 )
+                Text(size(saved.toLong()), style = MaterialTheme.typography.displaySmall)
                 if (waiting.isNotEmpty()) {
                     val count = if (waiting.size == 1) "1 video waiting" else "${waiting.size} videos waiting"
                     // Guessed from what finished videos on this phone came down to; no guess before the first.
@@ -234,29 +278,61 @@ private fun Status() {
             )
         }) { Text("Turn on notifications") }
     }
+    val last by NightWorker.finished.collectAsState()
+    val store = Store.get(context)
+    // A video that has just finished stays for a moment, with what it saved.
+    val justDone = last?.takeIf { it.fresh(now) }?.let { store.byId(it.id) }?.takeIf { it.status == Status.REVIEW }
     Panel {
-        // The waves run while something is being compressed.
-        if (active != null) {
-            Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
-                WorkingField(Modifier.matchParentSize())
-                WorkingDots()
-            }
-        }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (active != null) {
-                Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now), style = MaterialTheme.typography.titleMedium)
-                Text(active.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LinearProgressIndicator(progress = { active.done }, modifier = Modifier.fillMaxWidth())
-            } else {
-                val title = when {
-                    waiting.any { it.urgent } -> "Starting…"
-                    waiting.isNotEmpty() -> "Waiting until the phone is charging and left alone"
-                    else -> "Nothing is being compressed"
+        AnimatedContent(
+            if (justDone != null) "done" else if (active != null) "working" else "idle",
+            transitionSpec = { fadeIn(tween(300, delayMillis = 90)) togetherWith fadeOut(tween(150)) }, label = "status",
+        ) { state ->
+            // What is on its way out keeps showing what it showed.
+            val shownActive = remember { mutableStateOf(active) }.also { if (active != null) it.value = active }.value
+            val shownDone = remember { mutableStateOf(justDone) }.also { if (justDone != null) it.value = justDone }.value
+            Column(Modifier.fillMaxWidth()) {
+                // The waves run while something is being compressed.
+                if (state == "working") {
+                    Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
+                        WorkingField(Modifier.matchParentSize())
+                        WorkingDots()
+                    }
                 }
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state == "done" && shownDone != null) {
+                        Text("Done. Saves ${size(shownDone.size - shownDone.outputSize)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("${shownDone.name} · ${size(shownDone.size)} → ${size(shownDone.outputSize)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
+                    } else if (state == "working" && shownActive != null) {
+                        Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + shownActive.describe(now), style = MaterialTheme.typography.titleMedium)
+                        Text(shownActive.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val progress by animateFloatAsState(shownActive.done, tween(900, easing = LinearEasing), label = "progress")
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        val title = when {
+                            waiting.any { it.urgent } -> "Starting…"
+                            waiting.isNotEmpty() -> "Waiting until the phone is charging and left alone"
+                            else -> "Nothing is being compressed"
+                        }
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
             }
         }
+    }
+}
+
+/** Grows into place when there is something to show, and folds away when there no longer is. */
+@Composable
+private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
+    val kept = remember { mutableStateOf(value) }
+    if (value != null) kept.value = value
+    // Gone entirely when hidden, so it leaves no gap between its neighbours.
+    val state = remember { MutableTransitionState(value != null) }
+    state.targetState = value != null
+    if (state.currentState || state.targetState) {
+        AnimatedVisibility(state, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { kept.value?.let { content(it) } }
     }
 }
 
@@ -277,7 +353,7 @@ private fun History(title: @Composable () -> Unit) {
                     Status.REJECTED -> "You kept the original"
                     else -> item.note ?: "Skipped"
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(item.name)
                         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

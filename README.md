@@ -1,46 +1,78 @@
 # Archivist
 
-An Android app that shrinks your videos overnight while the phone charges. Nothing is replaced until you say yes.
+**Your videos, much smaller. Overnight, on your phone.** Nothing is replaced until you say yes.
 
 [![Download for Android](docs/download.svg)](https://github.com/studio-asymetric/Archivist/releases/latest/download/archivist.apk)
 
-**Android 11 or newer.** It works on almost every phone from the last several years (64-bit ARM).
+**[All releases](https://github.com/studio-asymetric/Archivist/releases)** · Android 11 or newer (64-bit, which is almost every phone from the last several years)
 
 ## Install
 
-1. On your phone, open this page and tap **Download for Android**.
+1. On your phone, open this page and tap **Download for Android**. On the releases page, the file you want is **archivist.apk**.
 2. Open the downloaded file. If Android says your browser may not install apps, tap **Settings**, allow it, and go back.
 3. Tap **Install**. If Google Play Protect warns about an unknown app, choose to install anyway.
 4. Open Archivist, allow access to videos and add your camera folder.
 
 **Start with copies of a few videos,** not your whole library. This is early software.
 
-To update, download the newest file and install it over the old one. Do not uninstall first: that can delete originals Archivist is still keeping for you.
+To update, install the newer file over the old one. Do not uninstall first.
 
-## What it does
+## What it looks like
 
-- Checks the folders you choose and picks videos that use more data than they need.
-- Sends one notification in the evening and compresses while the phone charges and is left alone.
-- In the morning you compare each video and say yes or no.
-- Keeps the original for one day (0 to 30, your choice) so you can restore it.
-- Library with sorting and filters, a queue, compress now or tonight, size prediction, a speed test.
-- Software encoding (x265) with effort and quality controls, or the phone's video chip.
-- Everything stays on the phone. The app has no permission to use the internet.
+| Home | Your videos | Check the result | Settings |
+|---|---|---|---|
+| ![Home](docs/screens/home.png) | ![Videos](docs/screens/videos.png) | ![Review](docs/screens/review.png) | ![Settings](docs/screens/settings.png) |
 
-It is early software, tested on a virtual phone and a Pixel 9. Other phones and Android 11 to 15 have not been tried. HDR videos need Android 13 or newer.
+<sub>Sample videos: [YouTube UGC Dataset](https://media.withgoogle.com/ugc-dataset/), CC BY.</sub>
 
-## Build
+## How it works
+
+```mermaid
+flowchart LR
+    A[You shoot video] --> B[Evening:<br>one notification]
+    B --> C[Night: compresses<br>while charging]
+    C --> D[Morning:<br>you compare]
+    D -->|Smaller one| E[Replaced,<br>space saved]
+    D -->|Original| F[Nothing changes]
+```
+
+What happens to the original when you say yes:
+
+```mermaid
+flowchart LR
+    A[Original] -->|copy and verify| B[Download /<br>Archivist Originals]
+    A -->|overwrite and verify| C[Smaller video<br>same name, date, place]
+    B -->|you undo| A
+    B -->|after the days you chose| D[Deleted,<br>space freed]
+```
+
+## Features
+
+- **Automatic.** Watches the folders you choose and picks videos that use more data than they need.
+- **Only while charging and left alone**, so your day is not affected. Or tap **Compress now**.
+- **You decide.** Play both versions on top of each other, zoom in, then keep either one.
+- **Undo.** The original is kept for the days you choose (7 to start with). It stays on the phone even if you uninstall.
+- **Looks the same to other apps.** Name, folder, date, location and HDR are kept.
+- **Choose the effort.** Software encoding (x265) from Fast to Slower, or the phone's video chip.
+- **Private.** Videos never leave the phone. The app goes online only to check for a new version.
+- **Send report**, if something breaks: opens your browser with a log that has no videos, names or places. Nothing is sent until you press Send.
+
+## For developers
+
+Tested on a virtual phone and a Pixel 9. Other phones and Android 11 to 15 have not been tried. HDR videos need Android 13 or newer.
+
+### Build
 
 Needs JDK 21 and the Android SDK with NDK 29.0.14206865 and CMake 3.31.6. Put the SDK path in `local.properties` as `sdk.dir`.
 
     bash native/build-x265.sh               # once: downloads and builds the x265 encoder
     ./gradlew assembleDebug                 # the app: app/build/outputs/apk/debug/
 
-## Publish
+### Publish
 
     bash publish.sh                         # tests, pushes, and puts the new app file on the Releases page
 
-## Test
+### Test
 
     ./gradlew testDebugUnitTest             # rules, on the computer
     ./gradlew connectedDebugAndroidTest     # the whole pipeline, on a virtual phone
@@ -49,7 +81,7 @@ The virtual phone must be started with `-feature -HardwareDecoder`, or video dec
 
 **The phone tests wipe the app's own list and uninstall the app afterwards. Do not run them on a phone you use.**
 
-## Where things are
+### Where things are
 
 | File (in `app/src/main/kotlin/app/archivist/`) | What it does |
 |---|---|
@@ -57,6 +89,7 @@ The virtual phone must be started with `-feature -HardwareDecoder`, or video dec
 | `Media.kt`, `Store.kt` | Finds videos and remembers what happened to them |
 | `Scheduler.kt`, `NightWorker.kt`, `Notifications.kt` | Evening notification and overnight work |
 | `Encoder.kt`, `Video.kt`, `X265.kt` | Compresses one video in sections and checks the result |
+| `Updates.kt`, `Report.kt` | New-version check and problem report |
 | `Replacer.kt` | Swaps, repairs and restores. The part that must never fail |
 | `Insight.kt` | Size prediction, speed test, learning your plug-in time |
 | `MainActivity.kt`, `ReviewScreen.kt`, `QueueScreens.kt`, `SettingsScreen.kt` | Everything you see |

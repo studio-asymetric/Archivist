@@ -58,7 +58,7 @@ fun Review(title: @Composable () -> Unit) {
                 }
             }
             items(review, key = { it.id }) { item ->
-                Panel {
+                Panel(Modifier.animateItem()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Thumbnail(item.uri, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(6.dp)))
                         // What it is and what it would save.
@@ -113,7 +113,10 @@ fun Review(title: @Composable () -> Unit) {
                         fileWork.launch {
                             allowed.forEach { item ->
                                 runCatching { Replacer.replace(context, item) }
-                                    .onFailure { store.save(item.copy(note = "Nothing was changed: ${it.message}")) }
+                                    .onFailure {
+                                        Report.error(context, "Could not replace", it)
+                                        store.save(item.copy(note = "Nothing was changed: ${it.message}"))
+                                    }
                             }
                             working = false
                         }

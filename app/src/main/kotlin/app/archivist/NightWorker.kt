@@ -1,6 +1,5 @@
 package app.archivist
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -33,6 +32,11 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
         "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
 }
 
+data class Finished(val id: Long, val at: Long) {
+    /** Long enough to be read. */
+    fun fresh(now: Long) = now - at < 5_000
+}
+
 /**
  * Works through the queue, for the night or for "compress now". Android stops it when the phone
  * is unplugged, picked up, or after its time limit; finished sections are kept for next time.
@@ -46,7 +50,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val context = applicationContext
         val store = Store.get(context)
         val urgentOnly = inputData.getBoolean(URGENT, false)
-        logLastExit(context)
+        Report.add(context, "Round started (${if (urgentOnly) "compress now" else "night"}), ${store.get(Status.ENCODING, Status.PLANNED).size} waiting")
         if (!urgentOnly) {
             working = true
             Scheduler.checkLater(context)
@@ -80,6 +84,13 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 watcher.cancel()
             }
         } finally {
+            val why = when {
+                pickedUp -> "the phone was picked up"
+                isStopped && Build.VERSION.SDK_INT >= 31 -> "Android stopped it, reason $stopReason"
+                isStopped -> "Android stopped it"
+                else -> "nothing left"
+            }
+            Report.add(context, "Round ended: $why")
             if (!urgentOnly) working = false
             if (Build.VERSION.SDK_INT >= 35 && isStopped && stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) {
                 Settings(context).longModeAgain = System.currentTimeMillis() + 18 * 3_600_000L
@@ -90,12 +101,6 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         // A new turn, for when the phone is left alone again. "Retry" would wait longer every time, up to hours.
         if (pickedUp) Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
         return Result.success()
-    }
-
-    /** Shows in the log why the app was last closed, for example by Android 17's memory limit. */
-    private fun logLastExit(context: Context) {
-        context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1)
-            .firstOrNull()?.let { Log.i("Archivist", "Last exit: reason ${it.reason}, ${it.description}, ${it.pss} kB") }
     }
 
     /**
@@ -134,6 +139,8 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             if (item.urgent) Notifications.result(context, item, text)
         }
         val running = MutableStateFlow<Running?>(null)
+        /** The video that was finished last, so screens can show it for a moment before it moves on. */
+        val finished = MutableStateFlow<Finished?>(null)
         private val oneAtATime = Mutex()
         private val turns = Mutex()
 
@@ -183,6 +190,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     val file = withContext(Dispatchers.Default) {
                         val spec = specFor(context, item)
                         work = spec
+                        Report.started(context, item, spec)
                         // Hours of night work are not spent on a video that would hardly shrink.
                         if (spec.software && !item.urgent && item.spec == null && item.durationMs > 30_000 &&
                             !Encoder.started(context, item, spec)
@@ -205,18 +213,23 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     reporter.cancel()
                     watcher.cancel()
                     store.save(item.copy(status = Status.REVIEW, output = file.path, outputSize = file.length(), note = null))
+                    Report.add(context, "Done: ${item.size / 1_000_000} MB became ${file.length() / 1_000_000} MB in ${(System.currentTimeMillis() - began) / 1000} s")
+                    finished.value = Finished(item.id, System.currentTimeMillis())
                     if (!item.urgent) Settings(context).addNightResult(item.size - file.length())
                     report(context, item, "Ready to check: ${format(context, item.size)} became ${format(context, file.length())}")
                 }
             } catch (e: CancellationException) {
+                Report.add(context, "Compression stopped before the end")
                 // Still marked as encoding means Android stopped us, not the user.
                 store.byId(item.id)?.takeIf { it.status == Status.ENCODING }?.let { store.save(it.copy(status = Status.PLANNED)) }
                 kotlin.coroutines.coroutineContext.ensureActive()
             } catch (e: Skip) {
+                Report.add(context, "Skipped: ${e.message}")
                 store.save(item.copy(status = Status.SKIPPED, note = e.message))
                 report(context, item, "Not compressed. ${e.message}")
             } catch (e: Exception) {
                 Log.e("Archivist", "Could not compress ${item.name}", e)
+                Report.error(context, "Could not compress", e)
                 // A passing problem should not rule a video out for good.
                 val text = if (item.note == Encoder.TRY_AGAIN) "Could not be compressed on this phone" else Encoder.TRY_AGAIN
                 store.save(item.copy(status = Status.SKIPPED, note = text))

@@ -1,5 +1,9 @@
 package app.archivist
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
@@ -71,13 +75,15 @@ fun Queue(back: () -> Unit) {
     val store = Store.get(context)
     val settings = remember { Settings(context) }
     // What is on its way comes first.
-    val queue = items(Status.PLANNED, Status.ENCODING, Status.PAUSED).sortedBy { if (it.status == Status.ENCODING) 0 else if (it.onTheWay() != null) 1 else 2 }
+    val finished by NightWorker.finished.collectAsState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val justDone = items(Status.REVIEW).filter { it.id == finished?.id && finished?.fresh(now) == true }
+    val queue = justDone + items(Status.PLANNED, Status.ENCODING, Status.PAUSED).sortedBy { if (it.status == Status.ENCODING) 0 else if (it.onTheWay() != null) 1 else 2 }
     val tonight = queue.filter { !it.urgent && it.status == Status.PLANNED }
     val running by NightWorker.running.collectAsState()
     val check = rememberBatteryCheck()
     var effort by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<Item?>(null) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -114,21 +120,23 @@ fun Queue(back: () -> Unit) {
             items(queue.size, key = { queue[it].id }) { index ->
                 val item = queue[index]
                 val active = running?.takeIf { it.id == item.id }
+                val ready = item.status == Status.REVIEW
                 val state = when {
+                    ready -> "Done, saves ${size(item.size - item.outputSize)}"
                     item.status == Status.PAUSED -> "Paused"
                     active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
                     item.urgent -> if (running != null) "Up next" else "Starting…"
                     else -> "Tonight, once charging and left alone"
                 }
                 // A row of its own: a ListItem would add a second side margin.
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QueuePicture(item, active?.done)
+                Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QueuePicture(item, if (ready) 1f else active?.done)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                         val paused = item.status == Status.PAUSED
-                        More(
+                        if (!ready) More(
                             listOfNotNull(
                                 ("Compress now" to {
                                     asking = item
@@ -137,7 +145,7 @@ fun Queue(back: () -> Unit) {
                                     store.save(item.copy(status = if (paused) Status.PLANNED else Status.PAUSED))
                                     if (paused) { if (item.urgent) Scheduler.startNow(context) else Scheduler.startNight(context) }
                                 },
-                                ("Move up" to { swap(item, queue[index - 1]) }).takeIf { index > 0 },
+                                ("Move up" to { swap(item, queue[index - 1]) }).takeIf { index > justDone.size },
                                 ("Move down" to { swap(item, queue[index + 1]) }).takeIf { index < queue.size - 1 },
                                 "Remove" to { store.save(item.copy(status = Status.SKIPPED, note = "You removed it")) },
                             ),
@@ -174,7 +182,9 @@ fun Queue(back: () -> Unit) {
  * middle of the top edge, and the percentage stands on the picture.
  */
 @Composable
-private fun QueuePicture(item: Item, done: Float?) {
+private fun QueuePicture(item: Item, progress: Float?) {
+    val smooth by animateFloatAsState(progress ?: 0f, tween(900, easing = LinearEasing), label = "ring")
+    val done = progress?.let { smooth }
     val track = MaterialTheme.colorScheme.outlineVariant
     val colour = MaterialTheme.colorScheme.primary
     val corner = 10.dp
@@ -396,13 +406,14 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                         }
                     }
                     val note = listOfNotNull(badge, "format not supported".takeIf { !video.supported })
-                    Tile(video, note.joinToString(" · "), predictions[video.uri], video.uri in chosen, known[video.uri]?.onTheWay(), { previewing = video }) {
+                    Tile(Modifier.animateItem(), video, note.joinToString(" · "), predictions[video.uri], video.uri in chosen, known[video.uri]?.onTheWay(), { previewing = video }) {
                         chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri
                     }
                 }
             }
         }
-        if (picked.isNotEmpty()) {
+        // The buttons slide in and out rather than pushing the grid in one step.
+        Column(Modifier.animateContentSize()) { if (picked.isNotEmpty()) {
             if (toCheck.size > 5 && !checkAll) {
                 TextButton(onClick = { checkAll = true }) { Text("Check what ${toCheck.size} videos would save") }
             }
@@ -413,7 +424,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                     Text("Delete", color = if (deletable.isEmpty()) Color.Unspecified else MaterialTheme.colorScheme.error)
                 }
             }
-        }
+        } }
     }
 }
 
@@ -423,9 +434,9 @@ private fun month(seconds: Long): String =
 
 /** One video in the grid. The picture opens it, the name and the box select it. */
 @Composable
-private fun Tile(video: Video, note: String, estimate: String?, chosen: Boolean, working: Boolean?, open: () -> Unit, select: () -> Unit) {
+private fun Tile(modifier: Modifier, video: Video, note: String, estimate: String?, chosen: Boolean, working: Boolean?, open: () -> Unit, select: () -> Unit) {
     val shape = MaterialTheme.shapes.medium
-    Column {
+    Column(modifier) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
                 .then(if (chosen) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)

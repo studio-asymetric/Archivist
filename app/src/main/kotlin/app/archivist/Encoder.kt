@@ -129,7 +129,7 @@ object Encoder {
         }
         progress(1f)
         try {
-            Joiner.join(context, source, sections, partial)
+            Joiner.join(context, source, sections, partial, ordinary = before.hlg && spec.sdr)
             check(context, partial, before, spec, item)
             if (!partial.renameTo(done)) throw Skip("Could not save the result")
         } catch (e: Exception) {
@@ -157,7 +157,7 @@ object Encoder {
             throw Skip("The result had a different length")
         }
         if (before.audioTracks > 0 && after.audioTracks == 0) throw Skip("The result lost its sound")
-        if (before.hlg && !after.hlg) throw Skip("The result would have lost HDR")
+        if (before.hlg && !spec.sdr && !after.hlg) throw Skip("The result would have lost HDR")
         val (w, h) = spec.outputSize(before.width, before.height)
         if (abs(minOf(after.width, after.height) - minOf(w, h)) > 2 || abs(maxOf(after.width, after.height) - maxOf(w, h)) > 2) {
             throw Skip("This phone cannot compress this picture size")

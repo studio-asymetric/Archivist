@@ -140,7 +140,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         fun specFor(context: Context, item: Item): Spec {
             val settings = Settings(context)
             return item.spec?.let(Spec::decode)
-                ?: settings.spec(if (item.urgent) settings.softwareNow else settings.softwareAtNight)
+                ?: if (item.urgent) settings.nowSpec else settings.spec(settings.softwareAtNight)
         }
 
         suspend fun compressOne(context: Context, store: Store, queued: Item) = oneAtATime.withLock {

@@ -28,6 +28,7 @@ import androidx.media3.muxer.SeekableMuxerOutput
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -99,7 +100,8 @@ private fun MediaFormat.int(key: String, fallback: Int) = if (containsKey(key)) 
 object SoftwareEncoder {
     /**
      * Returns the number of frames encoded. [frame] is called after each with its time, to show
-     * progress and wait out heat. [hlg] keeps HDR: 10-bit all the way through.
+     * progress and wait out heat. [hlg] means HDR comes in: it is kept in
+     * 10 bits all the way through, unless [spec] asks for ordinary colours.
      */
     suspend fun section(
         context: Context, source: Uri, target: File, spec: Spec, fps: Int,
@@ -167,7 +169,8 @@ object SoftwareEncoder {
                         }
                         // Transfer 18 is HLG, 1 is ordinary video.
                         handle = if (hlg) {
-                            X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 18, 9, depth = 10)
+                            if (spec.sdr) X265.open(w, h, fps, spec.effort, spec.crf, full, 1, 1, 1, tone = 1)
+                            else X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 18, 9, depth = 10)
                         } else {
                             X265.open(w, h, fps, spec.effort, spec.crf, full, primaries, 1, matrix)
                         }
@@ -294,7 +297,10 @@ object HardwareEncoder {
                 })
                 .build()
             running = transformer
-            transformer.start(EditedMediaItem.Builder(item).setRemoveAudio(true).setEffects(effects).build(), target.path)
+            val edited = EditedMediaItem.Builder(item).setRemoveAudio(true).setEffects(effects).build()
+            val composition = Composition.Builder(EditedMediaItemSequence.Builder(edited).build())
+            if (spec.sdr) composition.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            transformer.start(composition.build(), target.path)
             continuation.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
         }
         } finally {
@@ -318,7 +324,7 @@ object Joiner {
         }
     }
 
-    fun join(context: Context, source: Uri, sections: List<File>, target: File) {
+    fun join(context: Context, source: Uri, sections: List<File>, target: File, ordinary: Boolean = false) {
         val retriever = MediaMetadataRetriever()
         val extractor = MediaExtractor()
         val output = FileOutputStream(target)
@@ -344,7 +350,12 @@ object Joiner {
             }
 
             var videoTrack = -1
-            val colour = colourOf(extractor)
+            val colour = if (ordinary) {
+                ColorInfo.Builder().setColorSpace(C.COLOR_SPACE_BT709).setColorRange(C.COLOR_RANGE_LIMITED)
+                    .setColorTransfer(C.COLOR_TRANSFER_SDR).build()
+            } else {
+                colourOf(extractor)
+            }
             for (section in sections) {
                 DataInputStream(section.inputStream().buffered()).use { input ->
                     val csd = ByteArray(input.readInt()).also(input::readFully)

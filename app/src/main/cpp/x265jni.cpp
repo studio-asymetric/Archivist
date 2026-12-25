@@ -2,6 +2,8 @@
 #include <jni.h>
 #include <cstdint>
 #include <vector>
+#include <memory>
+#include "tone.h"
 #include "x265.h"
 
 struct Encoder {
@@ -11,6 +13,8 @@ struct Encoder {
     x265_picture *in, *out;
     int width, height, depth;
     std::vector<uint8_t> y, u, v;
+    std::unique_ptr<ToneMap> tone; // set when HDR is turned into ordinary colours
+    std::vector<uint16_t> hy, hu, hv;
     int64_t pts = 0;
     bool key = false;
 };
@@ -56,7 +60,7 @@ static jbyteArray join(JNIEnv *env, x265_nal *nals, uint32_t count) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_app_archivist_X265_open(JNIEnv *env, jobject, jint width, jint height, jint fps,
-        jstring preset, jfloat crf, jint fullRange, jint primaries, jint transfer, jint matrix, jint depth) {
+        jstring preset, jfloat crf, jint fullRange, jint primaries, jint transfer, jint matrix, jint depth, jint tone) {
     const x265_api *api = x265_api_get(depth);
     if (!api) return 0;
     x265_param *p = api->param_alloc();
@@ -75,7 +79,7 @@ JNIEXPORT jlong JNICALL Java_app_archivist_X265_open(JNIEnv *env, jobject, jint 
     p->bAnnexB = 1;
     p->logLevel = X265_LOG_WARNING;
     p->vui.bEnableVideoSignalTypePresentFlag = 1;
-    p->vui.bEnableVideoFullRangeFlag = fullRange;
+    p->vui.bEnableVideoFullRangeFlag = tone ? 0 : fullRange;
     p->vui.bEnableColorDescriptionPresentFlag = 1;
     p->vui.colorPrimaries = primaries;
     p->vui.transferCharacteristics = transfer;
@@ -97,6 +101,12 @@ JNIEXPORT jlong JNICALL Java_app_archivist_X265_open(JNIEnv *env, jobject, jint 
     e->y.resize((size_t) width * height * bytes);
     e->u.resize((size_t) width * height / 4 * bytes);
     e->v.resize((size_t) width * height / 4 * bytes);
+    if (tone) {
+        e->tone = std::make_unique<ToneMap>(fullRange != 0);
+        e->hy.resize((size_t) width * height);
+        e->hu.resize((size_t) width * height / 4);
+        e->hv.resize((size_t) width * height / 4);
+    }
     return (jlong) e;
 }
 
@@ -130,7 +140,12 @@ JNIEXPORT jbyteArray JNICALL Java_app_archivist_X265_encode(JNIEnv *env, jobject
     auto *u = (const uint8_t *) env->GetDirectBufferAddress(ub) + (size_t) (top / 2) * uRow + (size_t) (left / 2) * uPixel;
     auto *v = (const uint8_t *) env->GetDirectBufferAddress(vb) + (size_t) (top / 2) * vRow + (size_t) (left / 2) * vPixel;
     int w = e->width, h = e->height;
-    if (e->depth > 8) {
+    if (e->tone) {
+        plane(y, yRow, yPixel, sw, sh, e->hy.data(), w, h);
+        plane(u, uRow, uPixel, sw / 2, sh / 2, e->hu.data(), w / 2, h / 2);
+        plane(v, vRow, vPixel, sw / 2, sh / 2, e->hv.data(), w / 2, h / 2);
+        e->tone->frame(e->hy.data(), e->hu.data(), e->hv.data(), e->y.data(), e->u.data(), e->v.data(), w, h);
+    } else if (e->depth > 8) {
         plane(y, yRow, yPixel, sw, sh, (uint16_t *) e->y.data(), w, h);
         plane(u, uRow, uPixel, sw / 2, sh / 2, (uint16_t *) e->u.data(), w / 2, h / 2);
         plane(v, vRow, vPixel, sw / 2, sh / 2, (uint16_t *) e->v.data(), w / 2, h / 2);

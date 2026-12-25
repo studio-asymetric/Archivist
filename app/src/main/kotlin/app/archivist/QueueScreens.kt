@@ -2,20 +2,35 @@ package app.archivist
 
 import android.os.BatteryManager
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** Runs [start] directly, or after a warning when the battery is under 30 %. */
 @Composable
@@ -49,6 +64,7 @@ fun Queue(back: () -> Unit) {
     val running by NightWorker.running.collectAsState()
     val check = rememberBatteryCheck()
     var effort by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf<Item?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -59,6 +75,15 @@ fun Queue(back: () -> Unit) {
     fun swap(a: Item, b: Item) {
         store.save(a.copy(position = b.position))
         store.save(b.copy(position = a.position))
+    }
+    asking?.let { item ->
+        // The list does not know which videos are HDR, so the choice is always offered here.
+        HowNow(listOf(item.durationMs to item.width * item.height * item.fps), hdr = true, close = { asking = null }) { spec ->
+            check {
+                store.save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode()))
+                Scheduler.startNow(context)
+            }
+        }
     }
     Column {
         Title("Queue", back)
@@ -90,7 +115,7 @@ fun Queue(back: () -> Unit) {
                         More(
                             listOfNotNull(
                                 ("Compress now" to {
-                                    check { store.save(item.copy(urgent = true, status = Status.PLANNED)); Scheduler.startNow(context) }
+                                    asking = item
                                 }).takeIf { !item.urgent },
                                 (if (paused) "Resume" else "Pause") to {
                                     store.save(item.copy(status = if (paused) Status.PLANNED else Status.PAUSED))
@@ -141,7 +166,7 @@ private fun More(actions: List<Pair<String, () -> Unit>>) {
     }
 }
 
-private enum class Sort(val label: String) { RATE("Size per second (bitrate)"), SIZE("File size"), DATE("Date") }
+private enum class Sort(val label: String) { DATE("Date"), SIZE("File size"), RATE("Size per second (bitrate)") }
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -153,7 +178,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     val scope = rememberCoroutineScope()
     val check = rememberBatteryCheck()
     var all by remember { mutableStateOf<List<Video>?>(null) }
-    var sort by remember { mutableStateOf(Sort.RATE) }
+    var sort by remember { mutableStateOf(Sort.DATE) }
     var worthwhileOnly by remember { mutableStateOf(startWithOlder) }
     var filtering by remember { mutableStateOf(false) }
     var minimum by remember { mutableFloatStateOf(0f) }
@@ -186,11 +211,23 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         checkAll = false
     }
 
-    fun add(urgent: Boolean) {
+    fun add(urgent: Boolean, spec: Spec? = null) {
         scope.launch {
-            withContext(Dispatchers.IO) { Media.enqueue(context, selected, urgent) }
+            withContext(Dispatchers.IO) { Media.enqueue(context, selected, urgent, spec) }
             chosen = emptySet()
             queued()
+        }
+    }
+
+    val grid = rememberLazyGridState()
+    var previewing by remember { mutableStateOf<Video?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    previewing?.let { video ->
+        Preview(video, video.uri in chosen, { chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri }) { previewing = null }
+    }
+    if (asking) {
+        HowNow(selected.map { it.durationMs to it.width * it.height * 30f }, selected.any { it.hdr }, { asking = false }) { spec ->
+            check { add(true, spec) }
         }
     }
 
@@ -224,33 +261,27 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         } else if (shown.isEmpty()) {
             Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos found.")
         }
-        LazyColumn(Modifier.weight(1f)) {
-            items(shown, key = { it.uri.toString() }) { video ->
-                val badge = when (known[video.uri]?.status) {
-                    null -> null
-                    Status.DONE -> "compressed"
-                    Status.REVIEW -> "waiting for review"
-                    Status.SKIPPED, Status.REJECTED, Status.RESTORED -> "skipped"
-                    else -> "in the queue"
+        LazyVerticalGrid(
+            GridCells.Fixed(2), Modifier.weight(1f), grid,
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Months only make sense while the newest come first.
+            val groups = if (sort == Sort.DATE) shown.groupBy { month(it.created) } else mapOf(null to shown)
+            groups.forEach { (month, videos) ->
+                if (month != null) item(month, { GridItemSpan(maxLineSpan) }, "month") { Heading(month) }
+                items(videos, { it.uri.toString() }, contentType = { "video" }) { video ->
+                    val badge = when (known[video.uri]?.status) {
+                        null -> null
+                        Status.DONE -> "compressed"
+                        Status.REVIEW -> "waiting for review"
+                        Status.SKIPPED, Status.REJECTED, Status.RESTORED -> "skipped"
+                        else -> "in the queue"
+                    }
+                    val note = listOfNotNull(badge, predictions[video.uri], "format not supported".takeIf { !video.supported })
+                    Tile(video, note.joinToString(" · "), video.uri in chosen, { previewing = video }) {
+                        chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri
+                    }
                 }
-                ListItem(
-                    leadingContent = { Thumbnail(video.uri, Modifier.size(64.dp)) },
-                    headlineContent = { Text(video.name) },
-                    supportingContent = {
-                        Text(
-                            listOfNotNull(
-                                "${size(video.size)} · ${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60),
-                                "HDR".takeIf { video.hdr },
-                                badge,
-                                predictions[video.uri],
-                                "format not supported".takeIf { !video.supported },
-                            ).joinToString(" · "),
-                        )
-                    },
-                    trailingContent = {
-                        Checkbox(video.uri in chosen, { on -> chosen = if (on) chosen + video.uri else chosen - video.uri }, enabled = video.supported)
-                    },
-                )
             }
         }
         if (selected.isNotEmpty()) {
@@ -258,9 +289,89 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 TextButton(onClick = { checkAll = true }) { Text("Check what ${toCheck.size} videos would save") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { check { add(true) } }) { Text("Compress now (${selected.size})") }
+                Button(onClick = { asking = true }) { Text("Compress now (${selected.size})") }
                 OutlinedButton(onClick = { add(false) }) { Text("Tonight") }
             }
+        }
+    }
+}
+
+private fun month(seconds: Long): String =
+    java.time.Instant.ofEpochSecond(seconds).atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy"))
+
+/** One video in the grid. The picture opens it, the name and the box select it. */
+@Composable
+private fun Tile(video: Video, note: String, chosen: Boolean, open: () -> Unit, select: () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    Column {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (chosen) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                .clickable(onClickLabel = "Play", onClick = open),
+        ) {
+            Thumbnail(video.uri, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(3.dp) else Modifier))
+            Row(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (video.hdr) Label("HDR")
+                Label("${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().toggleable(chosen, enabled = video.supported, role = Role.Checkbox) { select() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(video.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(size(video.size), style = MaterialTheme.typography.bodySmall)
+            }
+            Checkbox(chosen, null, Modifier.padding(8.dp), enabled = video.supported)
+        }
+        if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Small white text on the picture. */
+@Composable
+private fun Label(text: String) = Text(
+    text, color = Color.White, style = MaterialTheme.typography.labelMedium,
+    modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 2.dp),
+)
+
+/**
+ * Asks how to compress right now, starting from the last answer. [videos] are length in
+ * milliseconds and pixels per second, to say how long it would take.
+ */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun HowNow(videos: List<Pair<Long, Float>>, hdr: Boolean, close: () -> Unit, start: (Spec) -> Unit) {
+    val context = LocalContext.current
+    val settings = remember { Settings(context) }
+    val last = remember { settings.nowSpec }
+    var effort by remember { mutableStateOf(last.effort.takeIf { last.software }) }
+    var sdr by remember { mutableStateOf(last.sdr) }
+    // Seen by its full height at once, so the button is never hidden.
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Compress now", style = MaterialTheme.typography.headlineSmall)
+            Choice("Video chip", "Quickest. Files are larger than with Fast at the same picture", effort == null) { effort = null }
+            EFFORTS.forEach { e ->
+                val frames = videos.sumOf { (length, pixels) -> length / 1000.0 * pixels / (1920 * 1080) }.toLong()
+                val smaller = ((1 - Tuning.sizeAgainstFast(e)) * 100).roundToInt()
+                val text = listOfNotNull(
+                    if (e == RECOMMENDED_EFFORT) "Small files at the best speed" else "Usually about $smaller % smaller than Fast",
+                    Benchmark.seconds(context, e, frames)?.let { "takes about ${duration(it)}" },
+                )
+                Choice(e.replaceFirstChar { it.uppercase() }, text.joinToString(", "), effort == e) { effort = e }
+            }
+            if (hdr) HdrToggle(sdr) { sdr = it }
+            Button(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), onClick = {
+                val spec = settings.spec(effort != null).copy(
+                    effort = effort ?: settings.effort, crf = Tuning.crf(effort ?: settings.effort), sdr = if (hdr) sdr else last.sdr,
+                )
+                settings.nowSpec = spec
+                close()
+                start(spec)
+            }) { Text("Start") }
         }
     }
 }

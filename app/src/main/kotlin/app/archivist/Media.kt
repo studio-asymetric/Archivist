@@ -120,7 +120,8 @@ object Media {
                                 uri = ContentUris.withAppendedId(MediaStore.Video.Media.getContentUri(c.getString(9)), c.getLong(0)),
                                 name = c.getString(1), folder = folder, size = c.getLong(3), durationMs = c.getLong(4),
                                 width = c.getInt(5), height = c.getInt(6),
-                                created = if (c.getLong(11) > 0) c.getLong(11) / 1000 else c.getLong(7),
+                                // Without a recording date, the older of "added" and "changed" is closest to the truth.
+                                created = if (c.getLong(11) > 0) c.getLong(11) / 1000 else minOf(c.getLong(7), c.getLong(8)),
                                 modified = c.getLong(8),
                                 supported = c.getString(10) == "video/mp4" || c.getString(10) == "video/quicktime",
                                 hdr = c.getInt(12) == MediaFormat.COLOR_TRANSFER_HLG || c.getInt(12) == MediaFormat.COLOR_TRANSFER_ST2084,
@@ -132,7 +133,7 @@ object Media {
     }
 
     /** Puts hand-picked videos into the queue, also ones skipped or refused before. */
-    fun enqueue(context: Context, videos: List<Video>, urgent: Boolean) {
+    fun enqueue(context: Context, videos: List<Video>, urgent: Boolean, spec: Spec? = null) {
         val store = Store.get(context)
         for (video in videos.filter { it.supported }) {
             val old = store.byUri(video.uri)
@@ -142,7 +143,7 @@ object Media {
             val item = Item(
                 id = old?.id ?: 0, uri = video.uri, name = video.name, size = video.size, modified = video.modified,
                 durationMs = video.durationMs, width = video.width, height = video.height, fps = fps, urgent = urgent,
-                position = System.currentTimeMillis(),
+                position = System.currentTimeMillis(), spec = spec?.encode(),
             )
             if (old == null) store.addIfNew(item) else store.save(item)
         }

@@ -74,7 +74,8 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                     Text(folder.trimEnd('/'))
                 }
             }
-            if (settings.softwareAtNight || settings.softwareNow) EffortChoice(settings) { changed(it) }
+            if (settings.softwareAtNight) EffortChoice(settings) { changed(it) }
+            HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
             Heading("Your night")
             TextButton(onClick = { time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false } }) {
                 Text("I usually plug in at ${settings.plugInTime}")
@@ -117,30 +118,44 @@ private fun EffortChoice(settings: Settings, changed: (() -> Unit) -> Unit) {
     val context = LocalContext.current
     Heading("Effort")
     Text("The picture stays almost the same as the original at every level. More effort takes longer and usually makes a smaller file.")
-    if (settings.softwareAtNight != settings.softwareNow) {
-        val used = if (settings.softwareAtNight) "at night. Compress now uses" else "for Compress now. The night uses"
-        Text("This applies $used the faster video chip, which has no effort levels.", style = MaterialTheme.typography.bodySmall)
-    }
+    Text("Used at night. Compress now asks you each time.", style = MaterialTheme.typography.bodySmall)
     EFFORTS.forEach { effort ->
         val pick = { changed { settings.effort = effort } }
-        Row(
-            Modifier.fillMaxWidth().selectable(effort == settings.effort, role = Role.RadioButton, onClick = pick).padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(effort == settings.effort, onClick = null)
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (recommended)" else "")
-                val smaller = ((1 - Tuning.sizeAgainstFast(effort)) * 100).roundToInt()
-                // Ten minutes of 1080p at 30 frames per second.
-                val time = Benchmark.seconds(context, effort, 18_000)?.let { "10 minutes of Full HD take about ${duration(it)}" }
-                val size = if (effort == RECOMMENDED_EFFORT) null else "usually about $smaller % smaller than Fast"
-                listOfNotNull(size, time).takeIf { it.isNotEmpty() }?.let {
-                    Text(it.joinToString(". ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
+        val smaller = ((1 - Tuning.sizeAgainstFast(effort)) * 100).roundToInt()
+        // Ten minutes of 1080p at 30 frames per second.
+        val time = Benchmark.seconds(context, effort, 18_000)?.let { "10 minutes of Full HD take about ${duration(it)}" }
+        val size = if (effort == RECOMMENDED_EFFORT) null else "Usually about $smaller % smaller than Fast"
+        Choice(
+            effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (recommended)" else "",
+            listOfNotNull(size, time).joinToString(". "), effort == settings.effort, pick,
+        )
     }
     SpeedTest(changed)
+}
+
+/** One of several, with a line of explanation. */
+@Composable
+fun Choice(title: String, text: String, chosen: Boolean, pick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = pick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(chosen, onClick = null)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title)
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun HdrToggle(on: Boolean, set: (Boolean) -> Unit) = Column {
+    Heading("HDR videos")
+    Toggle("Turn HDR into normal colours", on, set)
+    Text(
+        "For screens and apps that show HDR badly. The extra brightness is gone for good once the original is deleted.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable
@@ -149,8 +164,6 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
 
     Heading("Encoder at night")
     Chips(engines, settings.softwareAtNight) { changed { settings.softwareAtNight = it } }
-    Heading("Encoder for Compress now")
-    Chips(engines, settings.softwareNow) { changed { settings.softwareNow = it } }
 
     Heading("Resolution")
     Chips(RESOLUTIONS, settings.shortSide) { changed { settings.shortSide = it } }

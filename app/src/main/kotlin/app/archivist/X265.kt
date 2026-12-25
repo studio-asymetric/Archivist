@@ -8,7 +8,7 @@ object X265 {
         System.loadLibrary("archivist")
     }
 
-    external fun open(width: Int, height: Int, fps: Int, preset: String, crf: Float, fullRange: Int, primaries: Int, transfer: Int, matrix: Int, depth: Int = 8): Long
+    external fun open(width: Int, height: Int, fps: Int, preset: String, crf: Float, fullRange: Int, primaries: Int, transfer: Int, matrix: Int, depth: Int = 8, tone: Int = 0): Long
     external fun headers(handle: Long): ByteArray
     external fun encode(
         handle: Long, y: ByteBuffer, yRow: Int, yPixel: Int, u: ByteBuffer, uRow: Int, uPixel: Int,

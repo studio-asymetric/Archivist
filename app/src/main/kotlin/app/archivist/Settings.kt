@@ -45,7 +45,17 @@ class Settings(context: Context) {
 
     fun setSpeed(effort: String, fps: Float) = prefs.edit().putFloat("fps_$effort", fps).apply()
 
-    fun spec(software: Boolean) = Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide)
+    /** Turn HDR videos into ordinary ones. Off, because the extra light is gone for good. */
+    var hdrToSdr: Boolean
+        get() = prefs.getBoolean("hdrToSdr", false)
+        set(v) = prefs.edit().putBoolean("hdrToSdr", v).apply()
+
+    fun spec(software: Boolean) = Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide, hdrToSdr)
+
+    /** What was picked last for "compress now". */
+    var nowSpec: Spec
+        get() = prefs.getString("nowSpec", null)?.let { runCatching { Spec.decode(it) }.getOrNull() } ?: spec(softwareNow)
+        set(v) = prefs.edit().putString("nowSpec", v.encode()).apply()
 
     /** When Android allows long-running mode again after its daily limit was used up. */
     var longModeAgain: Long

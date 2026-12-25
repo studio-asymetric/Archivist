@@ -284,6 +284,75 @@ class PipelineTest {
         else assertEquals(1, store.get(Status.SKIPPED).size)
     }
 
+    @Test fun hdr_turns_into_the_right_ordinary_colours() {
+        val w = 512
+        val h = 288
+        // Four grey stripes of HLG: black, middle, ordinary white and the brightest light.
+        val stripes = listOf(64, 502, 721, 940)
+        val y = ByteBuffer.allocateDirect(w * h * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until w * h) y.putShort(i * 2, (stripes[i % w * 4 / w] shl 6).toShort())
+        val chroma = ByteBuffer.allocateDirect(w * h).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until w * h / 2) chroma.putShort(i * 2, (512 shl 6).toShort())
+        val handle = X265.open(w, h, 30, "ultrafast", 8f, 0, 1, 1, 1, tone = 1)
+        val file = File(context.cacheDir, "tone.mp4")
+        FileOutputStream(file).use { stream ->
+            val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(stream)).build()
+            val track = muxer.addTrack(
+                Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(w).setHeight(h)
+                    .setInitializationData(listOf(X265.headers(handle))).build(),
+            )
+            fun write(data: ByteArray?) {
+                if (data == null) return
+                val flags = if (X265.key(handle)) C.BUFFER_FLAG_KEY_FRAME else 0
+                muxer.writeSampleData(track, ByteBuffer.wrap(data), BufferInfo(X265.pts(handle), data.size, flags))
+            }
+            for (i in 0 until 30) write(X265.encode(handle, y, w * 2, 2, chroma, w, 2, chroma, w, 2, 0, 0, w, h, i * 33_333L))
+            while (true) write(X265.flush(handle) ?: break)
+            X265.close(handle)
+            muxer.close()
+        }
+        val retriever = MediaMetadataRetriever()
+        retriever.setDataSource(file.path)
+        val picture = retriever.getFrameAtTime(0)!!
+        retriever.release()
+        val seen = (0 until 4).map { android.graphics.Color.green(picture.getPixel(w / 8 + it * w / 4, h / 2)) }
+        for ((is_, wanted) in seen zip listOf(0, 136, 231, 255)) assertTrue("$seen", kotlin.math.abs(is_ - wanted) <= 5)
+    }
+
+    @Test fun hdr_becomes_ordinary_with_the_software_encoder() = ordinary(software = true)
+
+    @Test fun hdr_becomes_ordinary_on_the_video_chip() = ordinary(software = false)
+
+    private fun ordinary(software: Boolean) = runBlocking {
+        assumeFalse(Build.HARDWARE == "ranchu")
+        clean()
+        val settings = Settings(context)
+        settings.softwareAtNight = software
+        settings.effort = "fast"
+        settings.crf = 30f
+        settings.hdrToSdr = true
+        HardwareEncoder.videoMime = "video/hevc"
+        try {
+            video = publish(makeHdrVideo(File(context.cacheDir, "hdr.mp4")))
+            Media.scan(context, since = 0)
+            val review = compressed(store.get(Status.PLANNED).single())
+            val output = Uri.fromFile(File(review.output!!))
+            assertFalse(Media.probe(context, output).hlg)
+            assertEquals("not 8-bit", 1, profileOf(output))
+        } finally {
+            settings.hdrToSdr = false
+        }
+    }
+
+    @Test fun compress_now_uses_what_was_picked() {
+        val found = Media.library(context).single { it.folder == FOLDER }
+        val spec = Settings(context).spec(true).copy(effort = "slow", crf = 26f, sdr = true)
+        assertEquals(spec, Spec.decode(spec.encode()))
+        Media.enqueue(context, listOf(found), urgent = false, spec)
+        assertEquals(spec, NightWorker.specFor(context, store.get(Status.PLANNED).single()))
+        Scheduler.stopNight(context)
+    }
+
     /** The HEVC profile written in the file: 1 is 8-bit, 2 is 10-bit. */
     private fun profileOf(uri: Uri): Int {
         val bytes = File(uri.path!!).readBytes()

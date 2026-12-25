@@ -54,8 +54,10 @@ data class Spec(
     /** Target for hardware, given for 1080p60 and scaled per video. */
     val hardwareBitrate: Int,
     val shortSide: Int,
+    /** HDR becomes ordinary colours. */
+    val sdr: Boolean = false,
 ) {
-    fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide"
+    fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide" + if (sdr) ";sdr" else ""
 
     /** For "try again": one clear step up in quality. */
     fun better() = copy(crf = (crf - 3).coerceAtLeast(14f), hardwareBitrate = hardwareBitrate * 3 / 2)
@@ -71,7 +73,7 @@ data class Spec(
     companion object {
         fun decode(text: String): Spec {
             val p = text.split(';')
-            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt())
+            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt(), p.getOrNull(5) == "sdr")
         }
     }
 }

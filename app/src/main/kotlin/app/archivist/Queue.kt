@@ -212,12 +212,15 @@ fun Queue(back: () -> Unit) {
         val to = over.index - 1
         if (to <= 0 || to >= order.size || order[to] is Line.Night) return
         // Only pass a line once past its middle, or two lines would keep changing places.
-        val middle = over.offset + over.size / 2f
-        if (if (to > from) centre < middle else centre > middle) return
+        // A heading starts another section: going past one takes a firmer push.
+        val crossing = order[to] is Line.Head
+        val share = if (!crossing) 0.5f else if (to > from) 0.9f else 0.1f
+        val line = over.offset + over.size * share
+        if (if (to > from) centre < line else centre > line) return
         moving = order.toMutableList().apply { add(to, removeAt(from)) }
         val landed = if (to > from) over.offset + over.size - own.size else over.offset
         offset -= landed - own.offset
-        tick(HapticFeedbackConstants.CLOCK_TICK)
+        tick(if (crossing) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
     }
 
     fun drop() {
@@ -486,13 +489,17 @@ fun Queue(back: () -> Unit) {
     }
 }
 
-/** A row that can be pushed aside to the left to take it out. */
+/**
+ * A row that can be pushed aside to the left to take it out. It drags behind the finger, so that
+ * nothing leaves by accident.
+ */
 @Composable
 private fun Swipe(modifier: Modifier, enabled: Boolean, armed: () -> Unit, away: () -> Boolean, content: @Composable () -> Unit) {
     var width by remember { mutableIntStateOf(1) }
     val x = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var past by remember { mutableStateOf(false) }
+    var pushed by remember { mutableFloatStateOf(0f) }
+    fun far() = -pushed > width * 0.6f
     Box(modifier.onSizeChanged { width = it.width }) {
         if (x.value < 0f) {
             Box(
@@ -503,19 +510,19 @@ private fun Swipe(modifier: Modifier, enabled: Boolean, armed: () -> Unit, away:
         Box(
             Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.draggable(
                 rememberDraggableState { dx ->
-                    scope.launch {
-                        x.snapTo((x.value + dx).coerceAtMost(0f))
-                        val far = abs(x.value) > width * 0.4f
-                        if (far && !past) armed()
-                        past = far
-                    }
+                    val before = far()
+                    pushed = (pushed + dx).coerceAtMost(0f)
+                    // Past the line it gives way and follows the finger again.
+                    if (far() && !before) armed()
+                    val to = if (far()) pushed * 0.85f else pushed * 0.5f
+                    scope.launch { x.snapTo(to) }
                 },
                 Orientation.Horizontal,
                 enabled = enabled,
-                onDragStopped = { speed ->
-                    // A quick flick counts too, without having to travel far.
-                    if ((past || speed < -2000f) && away()) x.animateTo(-width.toFloat()) else x.animateTo(0f)
-                    past = false
+                onDragStarted = { pushed = 0f },
+                onDragStopped = {
+                    if (far() && away()) x.animateTo(-width.toFloat()) else x.animateTo(0f)
+                    pushed = 0f
                 },
             ),
         ) { content() }

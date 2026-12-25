@@ -1,5 +1,9 @@
 package app.archivist
 
+import android.media.MediaExtractor
+import androidx.media3.common.util.MediaFormatUtil
+import androidx.media3.container.MdtaMetadataEntry
+import android.database.Cursor
 import android.content.ContentValues
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecCapabilities
@@ -59,7 +63,7 @@ class PipelineTest {
 
     @After fun clean() {
         store.get(*Status.entries.toTypedArray()).forEach { item ->
-            item.backup?.let { context.contentResolver.delete(it, null, null) }
+            item.backup?.let { Replacer.drop(context, it) }
             store.delete(item)
         }
         context.contentResolver.delete(
@@ -90,8 +94,44 @@ class PipelineTest {
         assertEquals("recording date kept", originalDate, tag(video, MediaMetadataRetriever.METADATA_KEY_DATE))
         assertEquals("kept original is exact", originalHash, Replacer.hash(context, Media.original(context, done.backup!!)))
         assertEquals("same name", "sample.mp4", name(video))
+        assertEquals("the kept copy is out of the gallery's sight", "file", done.backup!!.scheme)
 
         Replacer.restore(context, done)
+        assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
+    }
+
+    /** What other apps know about a video has to be the same after the swap. */
+    @Test fun other_apps_see_the_same_video() = runBlocking {
+        context.contentResolver.update(video, ContentValues().apply { put(MediaStore.MediaColumns.IS_FAVORITE, 0) }, null, null)
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        val before = row(video)
+        Replacer.replace(context, store.get(Status.REVIEW).single())
+        val after = row(video)
+        listOf(
+            "_id", "_display_name", "relative_path", "date_added", "date_modified", "datetaken",
+            "orientation", "width", "height", "is_favorite", "mime_type", "bucket_display_name",
+        ).forEach { assertEquals(it, before[it], after[it]) }
+    }
+
+    private fun row(uri: Uri): Map<String, String?> = context.contentResolver.query(uri, null, null, null, null)!!.use { c ->
+        c.moveToFirst()
+        c.columnNames.indices.associate { c.getColumnName(it) to if (c.getType(it) == Cursor.FIELD_TYPE_BLOB) null else c.getString(it) }
+    }
+
+    /** Version 1 kept originals in the gallery; they move out of sight without losing a byte. */
+    @Test fun an_original_kept_in_the_gallery_is_hidden() = runBlocking {
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        val originalHash = Replacer.hash(context, Media.original(context, video))
+        val visible = publish(File(context.cacheDir, "sample.mp4"))
+        store.save(store.get(Status.REVIEW).single().let { it.copy(status = Status.DONE, backup = visible, originalHash = Replacer.hash(context, Media.original(context, visible)), replacedAt = System.currentTimeMillis()) })
+
+        Replacer.purge(context)
+
+        val kept = store.get(Status.DONE).single().backup!!
+        assertEquals("file", kept.scheme)
+        assertNull("the visible copy is gone", Media.stat(context, visible))
         assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
     }
 
@@ -163,6 +203,41 @@ class PipelineTest {
         Replacer.replace(context, review)
         assertEquals(place, location(video))
         assertEquals(date, tag(video, MediaMetadataRetriever.METADATA_KEY_DATE))
+    }
+
+    /** The camera's maker, model and frame rate survive the compression. */
+    @Test fun camera_tags_are_carried_over() = runBlocking {
+        software()
+        // Join once more, from a source that has tags, using the sections of a finished run.
+        val tagged = File(context.cacheDir, "tagged.mp4")
+        val entries = listOf(
+            MdtaMetadataEntry("com.android.manufacturer", "Maker".toByteArray(), 1),
+            MdtaMetadataEntry("com.android.capture.fps", byteArrayOf(0x42, 0x70, 0, 0), 23),
+        )
+        java.io.FileOutputStream(tagged).use { out ->
+            val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(out)).build()
+            entries.forEach(muxer::addMetadataEntry)
+            val extractor = MediaExtractor().apply { setDataSource(context, video, null); selectTrack(0) }
+            val track = muxer.addTrack(MediaFormatUtil.createFormatFromMediaFormat(extractor.getTrackFormat(0)))
+            val buffer = java.nio.ByteBuffer.allocate(1 shl 20)
+            while (true) {
+                val n = extractor.readSampleData(buffer, 0)
+                if (n < 0) break
+                muxer.writeSampleData(track, buffer, BufferInfo(extractor.sampleTime, n, extractor.sampleFlags))
+                extractor.advance()
+            }
+            muxer.close()
+            extractor.release()
+        }
+        assertEquals(entries.map { it.key }.toSet(), Tags.read(context, Uri.fromFile(tagged)).map { it.key }.toSet())
+
+        context.contentResolver.delete(video, null, null)
+        store.get(*Status.entries.toTypedArray()).forEach(store::delete)
+        video = publish(tagged)
+        Media.scan(context, since = 0)
+        val output = compressed(store.get(Status.PLANNED).single()).output!!
+        val carried = Tags.read(context, Uri.fromFile(File(output))).associate { it.key to it.value.toList() }
+        entries.forEach { assertEquals(it.key, it.value.toList(), carried[it.key]) }
     }
 
     @Test fun an_interrupted_video_carries_on_from_finished_sections() = runBlocking {

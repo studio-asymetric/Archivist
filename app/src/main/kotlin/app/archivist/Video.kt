@@ -349,6 +349,9 @@ object Joiner {
                 }
             }
 
+            // The camera's own tags: maker, model, capture frame rate.
+            Tags.read(context, Media.original(context, source)).forEach(muxer::addMetadataEntry)
+
             var videoTrack = -1
             val colour = if (ordinary) {
                 ColorInfo.Builder().setColorSpace(C.COLOR_SPACE_BT709).setColorRange(C.COLOR_RANGE_LIMITED)

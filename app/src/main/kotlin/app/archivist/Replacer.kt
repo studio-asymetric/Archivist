@@ -1,6 +1,5 @@
 package app.archivist
 
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -16,6 +15,8 @@ import java.util.concurrent.TimeUnit
  * Swaps a video's content for the compressed version, keeping the same gallery entry
  * (name, folder, position). Order: copy the original, prove the copy, note it down,
  * overwrite, prove the result. At every moment one complete copy exists.
+ *
+ * Kept originals lie in the app's own storage, where no gallery can see them.
  *
  * The caller must already hold Android's write permission for the video.
  */
@@ -33,7 +34,7 @@ object Replacer {
         }
 
         val originalHash = hash(context, Media.original(context, item.uri))
-        val backup = backUp(context, item, originalHash)
+        val backup = keep(context, item, Media.original(context, item.uri), originalHash)
         val journal = item.copy(
             status = Status.REPLACING, backup = backup, originalHash = originalHash,
             newHash = output.inputStream().use(::hash), note = null,
@@ -44,8 +45,7 @@ object Replacer {
             write(context, journal.uri, FileInputStream(output))
             check(hash(context, Media.original(context, journal.uri)) == journal.newHash) { "copy does not match" }
         } catch (e: Exception) {
-            write(context, journal.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
-            store.save(journal.copy(status = Status.REVIEW, note = "Replacing failed, the original was put back"))
+            putBack(context, journal, "Replacing failed, the original was put back")
             return
         }
         finish(context, journal)
@@ -58,11 +58,11 @@ object Replacer {
             try {
                 when (hash(context, Media.original(context, item.uri))) {
                     item.newHash -> finish(context, item)
-                    item.originalHash -> store.save(item.copy(status = Status.REVIEW))
-                    else -> {
-                        write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, item.backup!!))!!)
-                        store.save(item.copy(status = Status.REVIEW, note = "Replacing was interrupted, the original was put back"))
+                    item.originalHash -> {
+                        drop(context, item.backup!!)
+                        store.save(item.copy(status = Status.REVIEW, backup = null))
                     }
+                    else -> putBack(context, item, "Replacing was interrupted, the original was put back")
                 }
             } catch (e: SecurityException) {
                 store.save(item.copy(note = "Interrupted. Tap Repair to put the original back."))
@@ -76,20 +76,75 @@ object Replacer {
         write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
         check(hash(context, Media.original(context, item.uri)) == item.originalHash) { "restore does not match" }
         touch(context, item)
-        context.contentResolver.delete(backup, null, null)
+        drop(context, backup)
         Store.get(context).save(item.copy(status = Status.RESTORED, backup = null))
     }
 
     /** Removes originals whose safety period is over. This is when space is really freed. */
+    @Synchronized
     fun purge(context: Context, now: Long = System.currentTimeMillis()) {
+        hideKept(context)
         val store = Store.get(context)
         val keep = Settings(context).keepOriginalDays * 86_400_000L
         for (item in store.get(Status.DONE)) {
             val backup = item.backup ?: continue
             if (now - item.replacedAt < keep) continue
-            runCatching { context.contentResolver.delete(backup, null, null) }
+            runCatching { drop(context, backup) }
                 .onSuccess { store.save(item.copy(backup = null)) }
         }
+    }
+
+    /** Puts the kept copy back after a failed or interrupted swap, and lets it go once that is proven. */
+    private fun putBack(context: Context, item: Item, why: String) {
+        val backup = item.backup!!
+        write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
+        val whole = hash(context, Media.original(context, item.uri)) == item.originalHash
+        if (whole) drop(context, backup)
+        Store.get(context).save(item.copy(status = Status.REVIEW, backup = backup.takeUnless { whole }, note = why))
+    }
+
+    /** Moves originals that an earlier version kept in the gallery out of sight. */
+    @Synchronized
+    fun hideKept(context: Context) {
+        val store = Store.get(context)
+        for (item in store.get(Status.DONE)) {
+            val old = item.backup?.takeIf { it.scheme == "content" } ?: continue
+            runCatching {
+                val hidden = keep(context, item, Media.original(context, old), item.originalHash!!)
+                store.save(item.copy(backup = hidden))
+                // Only now, with a proven copy noted down, does the visible one go.
+                context.contentResolver.delete(old, null, null)
+            }
+        }
+    }
+
+    /** Deletes a kept original. */
+    fun drop(context: Context, backup: Uri) {
+        if (backup.scheme != "file") {
+            context.contentResolver.delete(backup, null, null)
+            return
+        }
+        val file = File(backup.path!!)
+        check(file.delete() || !file.exists()) { "could not delete the kept original" }
+    }
+
+    /** Copies [source] into the app's own storage and proves the copy. */
+    private fun keep(context: Context, item: Item, source: Uri, expected: String): Uri {
+        val folder = File(context.filesDir, "originals").apply { mkdirs() }
+        val copy = File(folder, "${item.id}-${expected.take(12)}.mp4")
+        try {
+            context.contentResolver.openInputStream(source)!!.use { input ->
+                java.io.FileOutputStream(copy).use { out ->
+                    input.copyTo(out, 1 shl 20)
+                    out.fd.sync()
+                }
+            }
+            check(copy.inputStream().use(::hash) == expected) { "the kept copy does not match the original" }
+        } catch (e: Exception) {
+            copy.delete()
+            throw e
+        }
+        return Uri.fromFile(copy)
     }
 
     private fun finish(context: Context, item: Item) {
@@ -114,26 +169,6 @@ object Replacer {
         val scanned = CountDownLatch(1)
         MediaScannerConnection.scanFile(context, arrayOf(path), null) { _, _ -> scanned.countDown() }
         scanned.await(10, TimeUnit.SECONDS)
-    }
-
-    private fun backUp(context: Context, item: Item, expected: String): Uri {
-        val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "${item.id} ${item.name}")
-            put(MediaStore.MediaColumns.MIME_TYPE, resolver.getType(item.uri) ?: "video/mp4")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, ORIGINALS_FOLDER)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val copy = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)!!
-        try {
-            write(context, copy, resolver.openInputStream(Media.original(context, item.uri))!!)
-            check(hash(context, Media.original(context, copy)) == expected) { "backup does not match the original" }
-            resolver.update(copy, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) {
-            resolver.delete(copy, null, null)
-            throw e
-        }
-        return copy
     }
 
     private fun write(context: Context, target: Uri, source: InputStream) {

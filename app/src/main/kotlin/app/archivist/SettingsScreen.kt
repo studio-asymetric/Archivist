@@ -114,7 +114,7 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                 var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
                 Heading("Keep for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"} after replacing")
                 Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
-                Text("Until then you can restore them under Review, History.", style = MaterialTheme.typography.bodySmall)
+                Text("Until then you can restore them under Review, History. Your gallery does not show them.", style = MaterialTheme.typography.bodySmall)
             }
 
             // Android keeps this choice for the app and applies it everywhere, also to the system bars.

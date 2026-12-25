@@ -47,7 +47,7 @@ object Media {
 
     /** The address that returns the untouched file, location included. */
     fun original(context: Context, uri: Uri): Uri =
-        if (canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
+        if (uri.scheme == "content" && canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
 
     /** Looks for new videos above the threshold and adds them to the plan. */
     fun scan(context: Context, since: Long = Settings(context).since) {

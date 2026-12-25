@@ -76,8 +76,13 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         val queue = store.get(Status.ENCODING, Status.PLANNED).filter { !urgentOnly || it.urgent }
                         val item = queue.firstOrNull()
                         if (item == null) {
-                            // A quiet night: time for one from before, if wanted.
-                            if (!urgentOnly && !outOfSpace && Media.older(context)) continue
+                            if (!urgentOnly && !outOfSpace) {
+                                // Videos taken since the night began belong to it too.
+                                Media.scan(context)
+                                if (store.get(Status.ENCODING, Status.PLANNED).isNotEmpty()) continue
+                                // A quiet night: time for one from before, if wanted.
+                                if (Media.older(context)) continue
+                            }
                             break
                         }
                         // "Compress now" videos finish first, under their own work, which picking

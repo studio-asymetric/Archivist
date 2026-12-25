@@ -445,6 +445,22 @@ class PipelineTest {
         assertEquals(null, store.get(Status.DONE).single().backup)
     }
 
+    /** What is found by itself never gets ahead of what was put in the queue by hand. */
+    @Test fun the_queue_keeps_hand_picked_videos_first() = runBlocking {
+        Media.scan(context, since = 0)
+        val found = store.get(Status.PLANNED).single()
+        val byHand = found.copy(id = 0, uri = Uri.parse("content://media/external/video/media/1"), name = "by hand", position = System.currentTimeMillis() + 60_000)
+        store.addIfNew(byHand)
+        assertEquals(listOf("by hand", found.name), store.get(Status.PLANNED).map { it.name })
+        store.delete(found)
+
+        // Older videos are named ahead of time without joining the queue.
+        Settings(context).olderWhenQuiet = true
+        val later = Media.upcoming(context, 5, before = System.currentTimeMillis() / 1000 + 60)
+        assertEquals(listOf(found.uri), later.map { it.uri })
+        assertEquals(listOf("by hand"), store.get(Status.PLANNED).map { it.name })
+    }
+
     @Test fun an_interrupted_video_carries_on_from_finished_sections() = runBlocking {
         val item = software()
         Encoder.sectionUs = 1_000_000

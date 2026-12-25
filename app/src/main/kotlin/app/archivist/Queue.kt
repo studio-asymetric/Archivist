@@ -1,5 +1,8 @@
 package app.archivist
 
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.material3.Button
 import android.content.Context
 import android.view.HapticFeedbackConstants
@@ -144,6 +147,18 @@ fun Queue(review: () -> Unit) {
     var asking by remember { mutableStateOf<Item?>(null) }
     var confirm by remember { mutableStateOf<Ask?>(null) }
     var removed by remember { mutableStateOf<Item?>(null) }
+    // New videos join the list while it is looked at, and the older ones that follow are named.
+    var looked by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        looked++
+        onPauseOrDispose { }
+    }
+    val later by produceState(emptyList<Item>(), looked, queue.map { it.id }, unchecked.size, removed?.id) {
+        value = withContext(Dispatchers.IO) {
+            Media.scan(context)
+            Media.upcoming(context, 5)
+        }
+    }
     var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
     inspecting?.let { Inspect(it) { inspecting = null } }
     // A waiting video opens like it does under Videos.
@@ -330,7 +345,7 @@ fun Queue(review: () -> Unit) {
             item("title") {
                 Column {
                     Title("Queue")
-                    if (queue.isEmpty() && unchecked.isEmpty()) {
+                    if (queue.isEmpty() && unchecked.isEmpty() && later.isEmpty()) {
                         val go = LocalGo.current
                         Text("Nothing is waiting.")
                         Button(onClick = { go("library") }, Modifier.padding(top = 12.dp)) { Text("Pick videos") }
@@ -475,6 +490,36 @@ fun Queue(review: () -> Unit) {
                                         "Remove" to { takeOut(item) },
                                     ),
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+            if (later.isNotEmpty()) {
+                item("after") {
+                    Column(Modifier.animateItem()) {
+                        HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("After that", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(
+                            "Older videos from your folders, newest first, when the ones above are done.",
+                            Modifier.padding(start = 4.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(later, key = { "later-${it.uri}" }) { item ->
+                    Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(32.dp))
+                        // Not in the queue yet, so without the waves of those that are.
+                        QueuePicture(item.copy(status = Status.SKIPPED), null)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(size(item.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Action("To tonight") {
+                                tick(HapticFeedbackConstants.CONFIRM)
+                                Media.promote(context, item)
                             }
                         }
                     }

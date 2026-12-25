@@ -74,18 +74,40 @@ object Media {
      * Adds the newest not yet seen video from before Archivist was set up, if that is wanted.
      * False when there is nothing to add.
      */
-    fun older(context: Context, before: Long = Settings(context).since): Boolean {
+    fun older(context: Context, before: Long = Settings(context).since): Boolean =
+        olderWanted(context) && add(context, 0, before, 1) > 0
+
+    /** The videos [older] would take next, newest first, without putting them in the queue. */
+    fun upcoming(context: Context, limit: Int, before: Long = Settings(context).since): List<Item> =
+        if (!olderWanted(context)) emptyList() else buildList { find(context, 0, before, limit) { add(it) } }
+
+    /** Puts one of the [upcoming] videos in tonight's queue by hand. */
+    fun promote(context: Context, item: Item) {
+        Store.get(context).addIfNew(item.copy(position = System.currentTimeMillis()))
+        Scheduler.startNight(context)
+    }
+
+    private fun olderWanted(context: Context): Boolean {
         val settings = Settings(context)
         if (!settings.onlyNew || !settings.olderWhenQuiet) return false
         // Pause means pause: nothing else takes the paused videos' place.
         if (Scheduler.paused(context)) return false
         // Unchecked results take up space, so the pile is not allowed to grow without end.
-        if (Store.get(context).get(Status.REVIEW).size >= ENOUGH_WAITING) return false
-        return add(context, 0, before, 1) > 0
+        return Store.get(context).get(Status.REVIEW).size < ENOUGH_WAITING
     }
 
     /** Adds up to [limit] videos added to the phone from [since] until [before], newest first. */
     private fun add(context: Context, since: Long, before: Long, limit: Int): Int {
+        val store = Store.get(context)
+        // What is found by itself goes behind everything the user put in the queue.
+        val position = FOUND + System.currentTimeMillis()
+        return find(context, since, before, limit) { store.addIfNew(it.copy(position = position)) }
+    }
+
+    private const val FOUND = 1L shl 50
+
+    /** Hands [take] up to [limit] videos worth compressing that the queue does not know yet. */
+    private fun find(context: Context, since: Long, before: Long, limit: Int, take: (Item) -> Unit): Int {
         val settings = Settings(context)
         val store = Store.get(context)
         var added = 0
@@ -121,7 +143,7 @@ object Media {
                 if (!Rules.isAboveThreshold(size, duration, width, height, 15f, settings.threshold)) continue
                 val fps = runCatching { probe(context, original(context, uri)).fps }.getOrDefault(30f)
                 if (!Rules.isAboveThreshold(size, duration, width, height, fps, settings.threshold)) continue
-                store.addIfNew(
+                take(
                     Item(
                         uri = uri, name = c.getString(1), size = size, modified = c.getLong(7),
                         durationMs = duration, width = width, height = height, fps = fps,

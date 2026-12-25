@@ -376,7 +376,7 @@ private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
 @Composable
 private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val all = items(Status.DONE, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
+    val all = items(Status.DONE, Status.RESTORING, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
     val write = rememberWriteRequest()
     LaunchedEffect(all.size) { Notifications.seenHistory(context) }
     val scope = rememberCoroutineScope()
@@ -415,6 +415,7 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
                 val text = when (item.status) {
                     Status.DONE -> "Replaced, ${size(item.size)} → ${size(item.outputSize)}"
                     Status.RESTORED -> "Original restored"
+                    Status.RESTORING -> item.note ?: "Putting the original back"
                     Status.REJECTED -> "You kept the original"
                     else -> item.note ?: "Skipped"
                 }
@@ -424,10 +425,19 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
                         Text(item.name)
                         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                        if (item.status == Status.DONE && item.backup != null) {
+                        if ((item.status == Status.DONE || item.status == Status.RESTORING) && item.backup != null) {
+                            val unfinished = item.status == Status.RESTORING
                             TextButton(onClick = {
-                                write(listOf(item)) { fileWork.launch { runCatching { Replacer.restore(context, item) } } }
-                            }) { Text("Restore") }
+                                write(listOf(item)) {
+                                    fileWork.launch {
+                                        runCatching { if (unfinished) Replacer.recover(context) else Replacer.restore(context, item) }
+                                            .onFailure {
+                                                Report.error(context, "Could not restore", it)
+                                                withContext(Dispatchers.Main) { Toast.makeText(context, "Not restored: ${it.message}", Toast.LENGTH_LONG).show() }
+                                            }
+                                    }
+                                }
+                            }) { Text(if (unfinished) "Try again" else "Restore") }
                         }
                 }
             }

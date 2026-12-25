@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.text.format.Formatter
+import android.os.StatFs
+import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.io.FileInputStream
@@ -23,6 +26,9 @@ import java.util.concurrent.TimeUnit
  * The caller must already hold Android's write permission for the video.
  */
 object Replacer {
+    /** Room left over after putting an original back. */
+    private const val SPARE = 50_000_000L
+
     fun replace(context: Context, item: Item) {
         val store = Store.get(context)
         val output = item.output?.let(::File)
@@ -53,7 +59,7 @@ object Replacer {
         finish(context, journal)
     }
 
-    /** After a crash or empty battery in the middle of [replace]. */
+    /** After a crash or empty battery in the middle of [replace] or [restore]. */
     fun recover(context: Context) {
         val store = Store.get(context)
         for (item in store.get(Status.REPLACING)) {
@@ -66,20 +72,56 @@ object Replacer {
                     }
                     else -> putBack(context, item, "Replacing was interrupted, the original was put back")
                 }
-            } catch (e: SecurityException) {
+            } catch (e: Exception) {
                 store.save(item.copy(note = "Interrupted. Tap Repair to put the original back."))
+            }
+        }
+        for (item in store.get(Status.RESTORING)) {
+            try {
+                putOriginalBack(context, item)
+            } catch (e: Exception) {
+                store.save(item.copy(note = "Restore did not finish. The original is safe. Tap Try again."))
             }
         }
     }
 
-    /** Puts a kept original back. Needs write permission, like [replace]. */
-    fun restore(context: Context, item: Item) {
+    /**
+     * Puts a kept original back. Needs write permission, like [replace]. Writing over a video
+     * empties it first, so nothing is touched until the kept original is proven whole and there is
+     * room for it. From then until the video is proven whole the item stays [Status.RESTORING],
+     * and the kept original is not let go.
+     */
+    fun restore(context: Context, item: Item, room: Long = freeRoom()) {
         val backup = item.backup ?: return
-        write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
-        check(hash(context, Media.original(context, item.uri)) == item.originalHash) { "restore does not match" }
+        check(hash(context, Media.original(context, backup)) == item.originalHash) { "The kept original is damaged, so nothing was changed" }
+        val now = checkNotNull(Media.stat(context, item.uri)) { "The video is no longer on the phone" }.first
+        // The video's own room comes back when it is emptied.
+        val short = item.size + SPARE - room - now
+        check(short <= 0) { "Not enough free space. Free ${Formatter.formatShortFileSize(context, short)} and try again" }
+        val journal = item.copy(status = Status.RESTORING, note = null)
+        Store.get(context).save(journal)
+        putOriginalBack(context, journal)
+    }
+
+    private fun putOriginalBack(context: Context, item: Item) {
+        val backup = item.backup!!
+        if (hash(context, Media.original(context, item.uri)) != item.originalHash) {
+            write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
+            check(hash(context, Media.original(context, item.uri)) == item.originalHash) { "restore does not match" }
+        }
         touch(context, item)
+        // Noted down first: a crash here leaves a spare file, never a record of one that is gone.
+        Store.get(context).save(item.copy(status = Status.RESTORED, backup = null, note = null))
         drop(context, backup)
-        Store.get(context).save(item.copy(status = Status.RESTORED, backup = null))
+    }
+
+    private fun freeRoom() = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+
+    /** Whether the kept original can go: the video is whole, or was deleted by its owner. */
+    private fun safeToLetGo(context: Context, item: Item): Boolean {
+        if (Media.stat(context, item.uri) == null) return true
+        val expected = item.newHash ?: return true
+        return runCatching { hash(context, Media.original(context, item.uri)) == expected }.getOrDefault(false)
     }
 
     /** Removes originals whose safety period is over. This is when space is really freed. */
@@ -91,6 +133,8 @@ object Replacer {
         for (item in store.get(Status.DONE)) {
             val backup = item.backup ?: continue
             if (now - item.replacedAt < keep) continue
+            // A video that is not what was put there keeps its original, however old.
+            if (!safeToLetGo(context, item)) continue
             runCatching { drop(context, backup) }
                 .onSuccess { store.save(item.copy(backup = null)) }
         }
@@ -99,10 +143,17 @@ object Replacer {
     /** Puts the kept copy back after a failed or interrupted swap, and lets it go once that is proven. */
     private fun putBack(context: Context, item: Item, why: String) {
         val backup = item.backup!!
-        write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
-        val whole = hash(context, Media.original(context, item.uri)) == item.originalHash
-        if (whole) drop(context, backup)
-        Store.get(context).save(item.copy(status = Status.REVIEW, backup = backup.takeUnless { whole }, note = why))
+        val whole = runCatching {
+            write(context, item.uri, context.contentResolver.openInputStream(Media.original(context, backup))!!)
+            hash(context, Media.original(context, item.uri)) == item.originalHash
+        }.getOrDefault(false)
+        if (whole) {
+            drop(context, backup)
+            Store.get(context).save(item.copy(status = Status.REVIEW, backup = null, note = why))
+        } else {
+            // Still noted as half done, so that Repair and the next start try again.
+            Store.get(context).save(item.copy(status = Status.REPLACING, note = "Interrupted. Free some space, then tap Repair."))
+        }
     }
 
     /** Moves originals that an earlier version kept in the gallery, or inside the app, to where they belong. */

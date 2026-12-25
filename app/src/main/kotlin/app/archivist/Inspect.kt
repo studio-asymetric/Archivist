@@ -1,5 +1,10 @@
 package app.archivist
 
+import kotlin.math.abs
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.alpha
+import android.view.LayoutInflater
 import android.content.Context
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -177,55 +182,80 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
     val context = LocalContext.current
     var original by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_ALL
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { failed = true }
-            })
-            playWhenReady = false
+    // Two players stacked, so that the original is there the moment a finger rests on the picture.
+    val (player, source) = remember {
+        List(2) {
+            ExoPlayer.Builder(context).build().apply {
+                repeatMode = Player.REPEAT_MODE_ALL
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) { failed = true }
+                })
+                playWhenReady = false
+            }
         }
     }
     var playing by remember { mutableStateOf(false) }
-    // Where in the video the player is, so switching compares the same moment.
-    var at by remember { mutableLongStateOf(0) }
-    DisposableEffect(player) { onDispose { player.release() } }
-    LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
+    DisposableEffect(player) { onDispose { player.release(); source.release() } }
+    LifecycleStartEffect(player) { onStopOrDispose { player.pause(); source.pause() } }
 
-    LaunchedEffect(original, parts.files.size, jump) {
-        jump?.let { at = it; player.clearMediaItems() }
-        failed = false
-        if (player.mediaItemCount > 0) {
-            at = if (player.currentMediaItem?.localConfiguration?.tag == "original") player.currentPosition
-            else player.currentMediaItemIndex * parts.lengthMs + player.currentPosition
-        }
-        if (original) {
-            val end = minOf(parts.files.size * parts.lengthMs, item.durationMs)
-            val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(end).build()
-            player.setMediaItem(MediaItem.Builder().setUri(item.uri).setTag("original").setClippingConfiguration(clip).build(), at.coerceAtMost(end))
-        } else {
-            val index = (at / parts.lengthMs).toInt().coerceAtMost(parts.files.size - 1)
-            player.setMediaItems(parts.files.map { MediaItem.fromUri(Uri.fromFile(it)) }, index, at - index * parts.lengthMs)
-        }
-        player.prepare()
+    /** Where in the video the finished parts have got to. */
+    fun position() = player.currentMediaItemIndex * parts.lengthMs + player.currentPosition
+
+    fun seek(to: Long) {
+        val index = (to / parts.lengthMs).toInt().coerceAtMost(parts.files.size - 1)
+        player.seekTo(index, to - index * parts.lengthMs)
+        source.seekTo(to)
     }
 
+    LaunchedEffect(parts.files.size, jump) {
+        val at = jump ?: if (player.mediaItemCount > 0) position() else 0
+        failed = false
+        val end = minOf(parts.files.size * parts.lengthMs, item.durationMs)
+        val clip = MediaItem.ClippingConfiguration.Builder().setEndPositionMs(end).build()
+        source.setMediaItem(MediaItem.Builder().setUri(item.uri).setClippingConfiguration(clip).build(), at.coerceAtMost(end))
+        val index = (at / parts.lengthMs).toInt().coerceAtMost(parts.files.size - 1)
+        player.setMediaItems(parts.files.map { MediaItem.fromUri(Uri.fromFile(it)) }, index, at - index * parts.lengthMs)
+        source.prepare()
+        player.prepare()
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            delay(300)
+            if (abs(source.currentPosition - position()) > 80) source.seekTo(position())
+        }
+    }
+    // The original has the sound; it is heard only while it is seen.
+    LaunchedEffect(original) { source.volume = if (original) 1f else 0f }
+
     var full by remember { mutableStateOf(false) }
-    fun play(on: Boolean) { playing = on; player.playWhenReady = on }
+    fun play(on: Boolean) {
+        playing = on
+        if (on) source.seekTo(position())
+        player.playWhenReady = on
+        source.playWhenReady = on
+    }
+    val scope = rememberCoroutineScope()
 
     // One player, shown in one place at a time: small on the page, or over the whole screen.
     val picture: @Composable (Modifier, () -> Unit) -> Unit = { modifier, tap ->
         Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
-            AndroidView(
-                { PlayerView(it).apply { this.player = player; useController = false } }, Modifier.fillMaxSize(),
-                onRelease = { it.player = null },
-            )
+            listOf(source, player).forEachIndexed { i, shown ->
+                AndroidView(
+                    { (LayoutInflater.from(it).inflate(R.layout.player, null) as PlayerView).apply { this.player = shown } },
+                    Modifier.fillMaxSize().alpha(if (i == 1 && original) 0f else 1f),
+                    onRelease = { it.player = null },
+                )
+            }
             // Holding shows the original until let go.
             Box(Modifier.fillMaxSize().pointerInput(full) {
                 detectTapGestures(
-                    onTap = { tap() },
-                    onLongPress = { original = true },
-                    onPress = { tryAwaitRelease(); original = false },
+                    onPress = {
+                        val hold = scope.launch { delay(HOLD_MS); original = true }
+                        val lifted = tryAwaitRelease()
+                        hold.cancel()
+                        if (lifted && !original) tap()
+                        original = false
+                    },
                 )
             })
             if (!playing && !failed) {
@@ -251,14 +281,8 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
                 picture(Modifier.weight(1f).fillMaxWidth()) { play(!playing) }
                 Timeline(
                     item.uri, minOf(parts.files.size * parts.lengthMs, item.durationMs), playing,
-                    position = { if (original) player.currentPosition else player.currentMediaItemIndex * parts.lengthMs + player.currentPosition },
-                    seek = {
-                        if (original) player.seekTo(it)
-                        else {
-                            val index = (it / parts.lengthMs).toInt().coerceAtMost(parts.files.size - 1)
-                            player.seekTo(index, it - index * parts.lengthMs)
-                        }
-                    },
+                    position = ::position,
+                    seek = ::seek,
                     play = { play(!playing) },
                 )
                 Text("Tap to pause. Hold the picture to see the original.", style = MaterialTheme.typography.bodySmall)

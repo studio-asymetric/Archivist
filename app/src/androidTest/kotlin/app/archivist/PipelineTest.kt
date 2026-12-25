@@ -219,6 +219,33 @@ class PipelineTest {
         assertEquals(1, store.get(Status.REVIEW).size)
     }
 
+    @Test fun a_restore_that_cannot_finish_never_costs_the_original() = runBlocking {
+        val review = compressed(software())
+        val video = review.uri
+        val originalHash = review.let { Replacer.hash(context, Media.original(context, video)) }
+        Replacer.replace(context, review)
+        val done = store.get(Status.DONE).single()
+        val replacedHash = Replacer.hash(context, Media.original(context, video))
+
+        // No room: said so, and nothing touched.
+        val refused = runCatching { Replacer.restore(context, done, room = -1_000_000_000L) }.exceptionOrNull()
+        assertTrue(refused?.message.orEmpty().startsWith("Not enough free space"))
+        assertEquals(replacedHash, Replacer.hash(context, Media.original(context, video)))
+        assertEquals(Status.DONE, store.byId(done.id)!!.status)
+
+        // Cut off halfway through the writing: the video is broken, the kept original stays.
+        context.contentResolver.openOutputStream(video, "rwt")!!.use { it.write(ByteArray(1000)) }
+        // As the version before this left it: still marked as replaced.
+        Replacer.purge(context, Long.MAX_VALUE)
+        assertEquals(originalHash, Replacer.hash(context, Media.original(context, done.backup!!)))
+        // As it is noted now: the next start finishes the job.
+        store.save(done.copy(status = Status.RESTORING))
+        Replacer.purge(context, Long.MAX_VALUE)
+        Replacer.recover(context)
+        assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
+        assertEquals(Status.RESTORED, store.byId(done.id)!!.status)
+    }
+
     @Test fun a_changed_original_is_never_overwritten() = runBlocking {
         Media.scan(context, since = 0)
         NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())

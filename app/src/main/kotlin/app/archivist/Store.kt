@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 
-enum class Status { PLANNED, ENCODING, REVIEW, REJECTED, PAUSED, SKIPPED, REPLACING, DONE, RESTORED }
+enum class Status { PLANNED, ENCODING, REVIEW, REJECTED, PAUSED, SKIPPED, REPLACING, DONE, RESTORED, RESTORING }
 
 data class Item(
     val id: Long = 0,

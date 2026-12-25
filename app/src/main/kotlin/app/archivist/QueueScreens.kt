@@ -162,6 +162,12 @@ fun More(actions: List<Pair<String, () -> Unit>>) {
 
 private enum class Sort(val label: String) { DATE("Date"), SIZE("File size"), RATE("Size per second (bitrate)") }
 
+/** Which videos the list holds, in the order of its tags. */
+private enum class Show(val label: String) { OPEN("All uncompressed"), WORTH("Worth compressing"), ALL("All") }
+
+/** Videos that have a smaller copy, or have been replaced by one. */
+private val COMPRESSED = listOf(Status.DONE, Status.REVIEW, Status.REPLACING, Status.RESTORING)
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -> Unit) {
@@ -176,7 +182,8 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     inspecting?.let { Inspect(it) { inspecting = null } }
     var all by remember { mutableStateOf<List<Video>?>(null) }
     var sort by remember { mutableStateOf(Sort.DATE) }
-    var worthwhileOnly by remember { mutableStateOf(startWithOlder) }
+    var showing by remember { mutableStateOf(if (startWithOlder) Show.WORTH else Show.OPEN) }
+    val worthwhileOnly = showing == Show.WORTH
     var filtering by remember { mutableStateOf(false) }
     var minimum by remember { mutableFloatStateOf(0f) }
     var folder by remember { mutableStateOf("") }
@@ -192,6 +199,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     val shown = all.orEmpty()
         .filter { folder == "" || it.folder == folder }
         .filter { it.bitrate >= minimum * 1_000_000 }
+        .filter { showing != Show.OPEN || known[it.uri]?.status !in COMPRESSED }
         .filter {
             !worthwhileOnly || (
                 Rules.isWatched(it.folder, watched) && it.uri !in known &&
@@ -236,7 +244,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     val delete = rememberDeleteRequest()
     var confirmDelete by remember { mutableStateOf(false) }
     // The one being compressed right now is left alone.
-    val deletable = picked.filter { known[it.uri]?.status.let { s -> s != Status.ENCODING && s != Status.REPLACING } }
+    val deletable = picked.filter { known[it.uri]?.status.let { s -> s != Status.ENCODING && s != Status.REPLACING && s != Status.RESTORING } }
     if (confirmDelete) {
         val kept = deletable.count { known[it.uri]?.backup != null }
         val videos = if (deletable.size == 1) "1 video" else "${deletable.size} videos"
@@ -359,10 +367,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                     Column {
                         Title("Videos")
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Tag("All", !worthwhileOnly) { worthwhileOnly = false; chosen = emptySet() }
-                            Tag("Worth compressing", worthwhileOnly) { worthwhileOnly = true; chosen = emptySet() }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { defining = true }) { Icon(painterResource(R.drawable.ic_gear), "Change what is worth compressing") }
+                            Show.entries.forEach { one -> Tag(one.label, showing == one) { showing = one; chosen = emptySet() } }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                             TextButton(onClick = { choosingFolder = true }, modifier = Modifier.weight(1f, fill = false)) {
@@ -373,6 +378,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                                 Icon(painterResource(R.drawable.ic_filter), null, Modifier.padding(end = 8.dp))
                                 Text(if (minimum < 1) "Sort and filter" else "Filtered")
                             }
+                            IconButton(onClick = { defining = true }) { Icon(painterResource(R.drawable.ic_gear), "Change what is worth compressing") }
                         }
                         // Only once something is ticked: before that there is nothing to do with all of them.
                         if (picked.isNotEmpty()) {
@@ -384,7 +390,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                         if (all == null) {
                             Text("Looking…")
                         } else if (shown.isEmpty()) {
-                            Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos found.")
+                            Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else if (showing == Show.OPEN) "Every video here is compressed already." else "No videos found.")
                         }
                     }
                 }
@@ -452,7 +458,7 @@ private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String
         Status.PLANNED -> if (item.urgent) "Up next" else "Queued"
         Status.ENCODING -> "Compressing"
         Status.PAUSED -> "Paused"
-        Status.REVIEW, Status.REPLACING -> "Check"
+        Status.REVIEW, Status.REPLACING, Status.RESTORING -> "Check"
         // These two are shown as a small round sign instead.
         Status.DONE, Status.SKIPPED -> null
         Status.REJECTED, Status.RESTORED -> "Original kept"

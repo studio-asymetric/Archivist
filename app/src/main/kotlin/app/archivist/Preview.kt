@@ -270,18 +270,14 @@ fun Preview(
                     )
                     if (failed) {
                         Text("This phone cannot play the video", Modifier.align(Alignment.Center), Color.White)
-                    } else if (!playing) {
-                        Icon(
-                            painterResource(R.drawable.ic_play), null, tint = Color.White,
-                            modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(16.dp).size(48.dp),
-                        )
                     }
+                    if (!failed) PlayMark(playing, Modifier.align(Alignment.Center))
                     IconButton(
                         onClick = close,
                         modifier = Modifier.statusBarsPadding().padding(12.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape),
                     ) { Icon(painterResource(R.drawable.ic_back), "Back", tint = Color.White) }
                     // Not while it is being worked on.
-                    if (item?.status != Status.ENCODING && item?.status != Status.REPLACING) IconButton(
+                    if (item?.status != Status.ENCODING && item?.status != Status.REPLACING && item?.status != Status.RESTORING) IconButton(
                         onClick = { player.pause(); confirming = true },
                         modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape),
                     ) { Icon(painterResource(R.drawable.ic_delete), "Delete", tint = Color.White) }

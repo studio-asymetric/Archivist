@@ -1,5 +1,19 @@
 package app.archivist
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -93,6 +107,31 @@ fun FullPage(back: () -> Unit, content: @Composable () -> Unit) {
 
 /** Takes the app to another page, so that something that has finished can lead on to what comes next. */
 val LocalGo = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/**
+ * What a tap on a video did: play stays in the middle while it is paused, and pause shows for a
+ * moment when it carries on.
+ */
+@Composable
+fun PlayMark(playing: Boolean, modifier: Modifier = Modifier) {
+    var toggled by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(playing) {
+        if (!playing) {
+            toggled = true
+            shown = true
+        } else if (toggled) {
+            delay(600)
+            shown = false
+        }
+    }
+    AnimatedVisibility(shown, modifier, enter = fadeIn(quick(90)), exit = fadeOut(quick(200))) {
+        Icon(
+            painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play), if (playing) "Playing" else "Paused", tint = Color.White,
+            modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(14.dp).size(36.dp),
+        )
+    }
+}
 
 /** A row of choices where one is picked. */
 @Composable

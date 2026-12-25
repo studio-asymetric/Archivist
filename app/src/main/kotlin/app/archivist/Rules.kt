@@ -79,7 +79,7 @@ object Rules {
     }
 
     /** What can be done with a video, by where it stands. Every screen that offers it asks here. */
-    fun canCompress(status: Status?) = status !in setOf(Status.ENCODING, Status.REVIEW, Status.REPLACING, Status.DONE)
+    fun canCompress(status: Status?) = status !in setOf(Status.ENCODING, Status.REVIEW, Status.REPLACING, Status.DONE, Status.RESTORING)
 
     /** Waiting for its turn, so it can be taken out again. */
     fun canTakeOut(status: Status?) = status == Status.PLANNED || status == Status.PAUSED
@@ -126,6 +126,7 @@ object Rules {
         Status.PAUSED -> "Paused"
         Status.REVIEW -> "Waiting for your check under Review"
         Status.REPLACING -> "Being replaced"
+        Status.RESTORING -> "Putting the original back"
         Status.DONE -> "Already compressed"
         Status.SKIPPED -> "Not compressed"
         Status.REJECTED -> "You kept the original"

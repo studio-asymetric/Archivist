@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -88,7 +89,8 @@ fun Review(title: @Composable () -> Unit) {
                     runCatching { Replacer.replace(context, item) }
                         .onFailure {
                             Report.error(context, "Could not replace", it)
-                            store.save(item.copy(note = "Nothing was changed: ${it.message}"))
+                            // One left half done keeps its own record, or its kept original would be forgotten.
+                            if (store.byId(item.id)?.status == Status.REVIEW) store.save(item.copy(note = "Nothing was changed: ${it.message}"))
                         }
                 }
                 working = false
@@ -188,6 +190,9 @@ fun Review(title: @Composable () -> Unit) {
 }
 
 /** Both versions play in step, on top of each other. Hold to see the original, pinch to zoom. */
+/** How long a finger rests on a video before it counts as holding. */
+const val HOLD_MS = 130L
+
 @Composable
 private fun Compare(item: Item, close: () -> Unit) {
     val context = LocalContext.current
@@ -213,6 +218,7 @@ private fun Compare(item: Item, close: () -> Unit) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var moved by remember { mutableStateOf(Offset.Zero) }
     var playing by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
     fun play() {
         playing = !playing
         players.forEach { it.playWhenReady = playing }
@@ -237,12 +243,18 @@ private fun Compare(item: Item, close: () -> Unit) {
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { play() },
                             onDoubleTap = {
                                 if (zoom > 1f) { zoom = 1f; moved = Offset.Zero } else zoom = 3f
                             },
-                            onLongPress = { original = true },
-                            onPress = { tryAwaitRelease(); original = false },
+                            // A tap pauses at once. A finger that stays shows the original, after
+                            // just long enough for a second finger to have made it a pinch.
+                            onPress = {
+                                val hold = scope.launch { delay(HOLD_MS); original = true }
+                                val lifted = tryAwaitRelease()
+                                hold.cancel()
+                                if (lifted && !original) play()
+                                original = false
+                            },
                         )
                     }
                     .pointerInput(Unit) {
@@ -254,6 +266,7 @@ private fun Compare(item: Item, close: () -> Unit) {
                         }
                     },
             )
+            PlayMark(playing, Modifier.align(Alignment.Center))
         }
         Timeline(
             item.uri, item.durationMs, playing, { players[0].currentPosition },

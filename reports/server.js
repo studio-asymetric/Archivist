@@ -190,7 +190,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const env = process.env
   const app = start({
     data: env.DATA || 'reports.sqlite',
-    port: Number(env.PORT || 8080),
+    port: Number(env.PORT || 3000),
     password: env.READ_PASSWORD,
     site: env.SITE,
     send: mailFrom(env),

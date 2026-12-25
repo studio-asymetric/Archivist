@@ -21,7 +21,7 @@
 <meta name="theme-color" content="#08041A">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/strichpunkt-sans-500.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -193,6 +193,47 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section class="wrap thanks" id="thanks">
+    <div class="lead"><h2>Thank you to everyone who made the parts</h2><p>Archivist is mostly your work, put together. You didn't ask for the credit and have no part in this app, so here it is anyway.</p></div>
+    <h3>Inside the app</h3>
+    <ul class="cards">
+      <li class="star"><a href="https://bitbucket.org/multicoreware/x265_git"><canvas class="field" data-colours="000000 08041A 1D0E48 4520A0 9468F5" aria-hidden="true"></canvas><b>x265</b><span>MulticoreWare and contributors, building on x264</span><p>The heart of Archivist. It does the hard part: making a video several times smaller while it still looks almost the same.</p><small>GPL 2 or later</small></a></li>
+      <li><a href="https://github.com/androidx/media"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM10 9l5 3-5 3z"/></svg><b>Media3</b><span>Google</span><p>Reads your videos, copies the sound and plays both versions in step.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/androidx/androidx"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><b>Jetpack Compose</b><span>Google</span><p>Draws every screen and button.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/androidx/androidx"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14A8 8 0 1 1 10 5a6.5 6.5 0 0 0 9 9zM17 3v4M15 5h4"/></svg><b>AndroidX</b><span>Google</span><p>Wakes the app at night and keeps the work going.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/JetBrains/kotlin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg><b>Kotlin</b><span>JetBrains and contributors</span><p>The language the app is written in, with its coroutines.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/sqlite/sqlite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></svg><b>SQLite</b><span>D. Richard Hipp and team</span><p>Remembers what happened to each video.</p><small>Public domain</small></a></li>
+      <li><a href="https://github.com/google/guava"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><b>Guava</b><span>Google</span><p>Small helpers that Media3 relies on.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/llvm/llvm-project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg><b>LLVM</b><span>The LLVM Project</span><p>Turns the encoder into code your phone can run.</p><small>Apache 2.0 with LLVM exceptions</small></a></li>
+      <li><a href="https://github.com/solmatas/Strichpunkt_Sans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19 10 5l6 14M6 14h8M20 10v.1M20 15l-1 4"/></svg><b>Strichpunkt Sans</b><span>The Strichpunkt Sans Project Authors</span><p>The headlines, in the app and on this page.</p><small>SIL Open Font License</small></a></li>
+    </ul>
+    <h3>Behind this page and the problem reports</h3>
+    <ul class="cards">
+      <li><a href="https://github.com/mrdoob/three.js"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3zM12 3v16M7.5 11h9"/></svg><b>three.js</b><span>mrdoob and contributors</span><p>The 3D phone at the top.</p><small>MIT</small></a></li>
+      <li><a href="https://github.com/googlefonts/roboto-3-classic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6V4h16v2M12 4v16M9 20h6"/></svg><b>Roboto</b><span>Google and Type Network</span><p>The text you are reading.</p><small>SIL Open Font License</small></a></li>
+      <li><a href="https://github.com/evanw/esbuild"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6l6 6-6 6M12 6l6 6-6 6"/></svg><b>esbuild</b><span>Evan Wallace</span><p>Packs three.js down to the parts the page needs.</p><small>MIT</small></a></li>
+      <li><a href="https://github.com/microsoft/playwright"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 9h18M9 12l6 3-6 3"/></svg><b>Playwright</b><span>Microsoft</span><p>Tests this page and takes the pictures on it.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/coollabsio/coolify"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V8M7 12l5-5 5 5M4 3h16"/></svg><b>Coolify</b><span>coolLabs and contributors</span><p>Puts this site online.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/nodejs/node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7v.1M8 17v.1"/></svg><b>Node.js</b><span>Node.js contributors</span><p>Runs the small server that receives problem reports.</p><small>MIT</small></a></li>
+      <li><a href="https://github.com/nodemailer/nodemailer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v13H3zM3 7l9 7 9-7"/></svg><b>Nodemailer</b><span>Andris Reinman</span><p>Emails me those reports.</p><small>MIT No Attribution</small></a></li>
+    </ul>
+    <h3>Used to build it</h3>
+    <ul class="cards">
+      <li><a href="https://github.com/gradle/gradle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h7v7H4zM13 14h7v7h-7zM8.5 4h7v7h-7z"/></svg><b>Gradle</b><span>Gradle Inc. and contributors</span><p>Puts the app together.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/Kitware/CMake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M5 12h7M12 5h7v5h-7zM12 14h7v5h-7zM5 7h7M5 17h7"/></svg><b>CMake</b><span>Kitware and contributors</span><p>Plans how the encoder is built.</p><small>BSD 3-Clause</small></a></li>
+      <li><a href="https://github.com/ninja-build/ninja"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg><b>Ninja</b><span>The Ninja contributors</span><p>Builds it, very fast.</p><small>Apache 2.0</small></a></li>
+      <li><a href="https://github.com/openjdk/jdk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 10h2a2 2 0 0 1 0 5h-2M9 3v3M13 3v3"/></svg><b>OpenJDK</b><span>Oracle and the OpenJDK community</span><p>Runs the tools that build the app.</p><small>GPL 2 with Classpath Exception</small></a></li>
+      <li><a href="https://github.com/junit-team/junit4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 3-4M4 14l2 2 3-4M12 7h8M12 15h8M12 21h8"/></svg><b>JUnit</b><span>The JUnit team</span><p>Checks the rules before every release.</p><small>Eclipse Public License 1.0</small></a></li>
+      <li><a href="https://github.com/git/git"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M6 15c0-5 12-2 12-9M18 6a2 2 0 1 0 0-.1M6 21a2 2 0 1 0 0-.1M6 5a2 2 0 1 0 0-.1"/></svg><b>Git</b><span>The Git community</span><p>Keeps every version of the code.</p><small>GPL 2</small></a></li>
+    </ul>
+    <h3>Not open source, still thank you</h3>
+    <ul class="cards closed">
+      <li><a href="https://www.anthropic.com/claude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"/></svg><b>Claude</b><span>Anthropic</span><p>Wrote the code with me. That is the vibecoded part.</p><small>Not open source</small></a></li>
+      <li><a href="https://github.com/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V4h14v16l-7-4zM9 9h6"/></svg><b>GitHub</b><span>GitHub, Inc.</span><p>Holds the code and the download.</p><small>Not open source</small></a></li>
+      <li><a href="https://developer.android.com/studio/terms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10v20H7zM11 18h2"/></svg><b>Android SDK</b><span>Google</span><p>The official tools for making Android apps.</p><small>Not open source</small></a></li>
+    </ul>
   </section>
 
   <section class="install" id="install">

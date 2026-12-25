@@ -4,21 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Archivist for Android</title>
-<meta name="claude:search" content="One-page website for Archivist, an open source Android app that compresses phone videos overnight. It says what the app does, links to the download on GitHub and explains how to install it. Deep purple moving light with a phone showing the app.">
+<meta name="claude:search" content="One-page website for Archivist, an open source Android app that compresses phone videos overnight. It explains every feature of the app and what it can't do yet, links to the download on GitHub and shows how to install it. Deep purple moving light with a phone showing the app.">
 <meta name="description" content="An Android app that makes your videos smaller overnight, while the phone charges. Nothing is replaced until you say yes.">
 <meta name="theme-color" content="#08041A">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/strichpunkt-sans-500.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5B8FD8"/><stop offset="1" stop-color="#F6CFA8"/></linearGradient>
+  <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#2F6F9E"/><stop offset="1" stop-color="#4FA3AE"/></linearGradient>
+  <g id="beach"><path fill="url(#sky)" d="M0 0h280v82H0z"/><circle cx="196" cy="60" r="15" fill="#FFF1D6"/>
+  <path fill="#6D7FA6" d="M0 82V62q30-20 58-8t60 28z"/><path fill="url(#sea)" d="M0 80h280v50H0z"/>
+  <path fill="#FFE9C9" opacity=".7" d="M178 84h36v2h-36zm6 7h26v2h-26zm-8 8h34v2h-34z"/>
+  <path fill="#F4F0E6" d="M0 118q60-14 130 0t150-6v14H0z"/><path fill="#E2BE8D" d="M0 124q60-14 130 0t150-6v32H0z"/><path fill="#C99F6C" d="M0 140q80-12 150-2t130-6v18H0z"/></g>
+</defs></svg>
 
 <section class="hero">
   <canvas class="field" data-colours="000000 08041A 1D0E48 4520A0 9468F5" aria-hidden="true"></canvas>
 
   <header class="wrap">
     <a class="brand" href="#top" id="top"><img src="icon.svg" alt="" width="36" height="36">Archivist</a>
-    <a class="quiet" href="https://github.com/studio-asymetric/Archivist">GitHub</a>
+    <nav><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/studio-asymetric/Archivist">GitHub</a></nav>
   </header>
 
   <div class="wrap split">
@@ -29,14 +37,15 @@
       <p class="note">Free and open source. Early version for Android 11 or newer.</p>
     </div>
 
-    <!-- The app's home screen, drawn in HTML so it stays sharp. The numbers are examples. -->
+    <!-- The app's own screens, drawn in HTML so they stay sharp. The numbers are examples. -->
+    <div class="phones">
     <div class="phone" role="img" aria-label="Example of the Archivist home screen: one video is being compressed, two are ready to check and five are waiting for tonight.">
       <div class="screen">
         <div class="status"><span>02:14</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
         <b class="title">Archivist</b>
         <div class="card working">
           <canvas class="field" data-colours="F7F5FC EDE7FB D2C1F7 A582F0 6A2BE0"></canvas>
-          <div><b>Compressing: 42 %, 18 min left</b><small>beach.mp4</small><i class="bar"><i></i></i></div>
+          <div><b>Compressing: 42 %, about 18 min left</b><small>beach.mp4</small><i class="bar"><i></i></i></div>
         </div>
         <div class="fill">Check 2 finished videos</div>
         <div class="card"><b>Queue</b><span>5 tonight, from 00:00</span></div>
@@ -49,11 +58,33 @@
         </div>
       </div>
     </div>
+    <div class="phone second" role="img" aria-label="Example of the Review screen: a video went from 344 MB to 121 MB, and you choose which one to keep.">
+      <div class="screen">
+        <div class="status"><span>07:32</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
+        <b class="title">Review</b>
+        <p>Nothing is replaced until you press the button below.</p>
+        <div class="card">
+          <svg class="beach" viewBox="0 0 280 150" preserveAspectRatio="xMidYMid slice"><use href="#beach"/></svg>
+          <b>beach.mp4</b><small>344 MB → 121 MB · 65 % smaller</small>
+          <div class="line">Compare the two</div>
+          <b class="ask">Which one do you want to keep?</b>
+          <div class="halves"><span>Original</span><span class="on">✓ Smaller one</span></div>
+        </div>
+        <div class="fill">Replace 1 original</div>
+        <div class="dock">
+          <span><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-7h6v7"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 4h12M10 11.5l5 3-5 3Z"/></svg></span>
+          <span class="on"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12.5l2.8 2.8L16 9"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
+        </div>
+      </div>
+    </div>
+    </div>
   </div>
 </section>
 
-<main class="wrap">
-  <section class="split">
+<main>
+  <section class="wrap split">
     <h2>One real video from a Pixel 9</h2>
     <dl class="sizes">
       <div><dt>Original</dt><dd style="--w:100%">344 MB</dd></div>
@@ -61,22 +92,111 @@
     </dl>
   </section>
 
-  <section class="split">
-    <h2>How to install it</h2>
-    <ol>
-      <li><b>Open GitHub on your phone</b> and tap the download button there.</li>
-      <li><b>Open the downloaded file.</b> Android asks whether your browser may install apps. Allow it, then tap Install.</li>
-      <li><b>Choose your video folders</b> in Archivist and plug the phone in tonight.</li>
-    </ol>
+  <div id="features">
+  <section class="wrap group">
+    <div class="lead">
+      <h2>It works by itself, every night</h2>
+      <p>Set it up once. After that, two notifications a day are all you need.</p>
+      <div class="show" aria-hidden="true"><div class="note-card"><small>Archivist · 23:30</small><b>5 videos will be compressed tonight</b><span>2.4 GB, expected to become about 800 MB. Effort: fast.</span><em>Change</em><em>Not tonight</em></div></div>
+    </div>
+    <div class="items">
+      <div><h3>Watches your folders</h3><p>Pick the folders that matter, such as Camera. Everything inside them is included, and new videos are found on their own.</p></div>
+      <div><h3>Only takes large videos</h3><p>It looks at how much data a video uses per second. Videos that are already small are left alone, and you can move the limit.</p></div>
+      <div><h3>Tells you in the evening</h3><p>About half an hour before you usually plug in, you see what is planned and how small it should get. Change it, or skip the night.</p></div>
+      <div><h3>Learns when you charge</h3><p>It notes when you plug the phone in and follows your habit. You can also set the time yourself.</p></div>
+      <div><h3>Stays out of your way</h3><p>It runs only while the phone charges and lies unused. It stops when you pick the phone up and waits when the phone gets hot.</p></div>
+      <div><h3>Picks up where it stopped</h3><p>Videos are compressed in short sections. Finished ones are kept, so an interrupted video goes on later instead of starting over.</p></div>
+    </div>
+  </section>
+  <section class="wrap group">
+    <div class="lead">
+      <h2>You decide what gets replaced</h2>
+      <p>A smaller file is only an offer until you accept it.</p>
+      <div class="show" aria-hidden="true"><div class="halves big"><span>Original</span><span class="on">✓ Smaller one</span></div></div>
+    </div>
+    <div class="items">
+      <div><h3>Compare the two</h3><p>Both versions play in step, on top of each other. Hold to see the original and pinch to zoom in up to 8 times.</p></div>
+      <div><h3>Say yes or no for each video</h3><p>Keep the smaller one for some and the original for others, or take the smaller one for all.</p></div>
+      <div><h3>Ask for a better one</h3><p>If one looks worse to you, have it done again the next night in better quality.</p></div>
+      <div><h3>Everything stays in its place</h3><p>The smaller video takes over the same name, folder, date, location, favourite mark and camera details.</p></div>
+      <div><h3>Change your mind</h3><p>The original is kept for one day, hidden from your gallery, and can be restored. You can choose anything from 0 to 30 days.</p></div>
+      <div><h3>Every copy is checked</h3><p>Archivist checks its copy of the original before it changes your video. If a swap is interrupted, you can put the original back.</p></div>
+    </div>
+  </section>
+  <section class="wrap group">
+    <div class="lead">
+      <h2>Smaller files, almost the same picture</h2>
+      <p>You choose how hard the phone works, not how bad the video may look.</p>
+      <div class="show"><dl class="effort"><div><dt>Fast</dt><dd style="--w:100%"></dd><span>recommended</span></div><div><dt>Medium</dt><dd style="--w:99%"></dd><span>1 % smaller</span></div><div><dt>Slow</dt><dd style="--w:93%"></dd><span>7 % smaller</span></div><div><dt>Slower</dt><dd style="--w:86.5%"></dd><span>13 % smaller</span></div></dl><small class="source">File size compared with Fast at about the same picture. Average of our tests on 13 videos.</small></div>
+    </div>
+    <div class="items">
+      <div><h3>Four levels of effort</h3><p>All aim for the same picture. More effort takes longer and usually gives a smaller file. Slow takes about three times as long as Fast.</p></div>
+      <div><h3>Quick mode</h3><p>The phone's video chip is the fastest way when you can't wait. Its files are larger than with Fast.</p></div>
+      <div><h3>HDR stays HDR</h3><p>The kind of HDR that Pixel phones record keeps its extra brightness and colour. You can turn it into normal colours if you need to.</p></div>
+      <div><h3>Sound is not touched</h3><p>The original sound is copied as it is, without compressing it again.</p></div>
+      <div><h3>Not worth it? Left alone</h3><p>If the result would not be at least 20 % smaller, Archivist throws it away and keeps your original.</p></div>
+      <div><h3>Normal picture sizes</h3><p>The resolution stays as you shot it. If you want less, choose 4K, 1440p, 1080p or 720p, always in the same proportions.</p></div>
+    </div>
+  </section>
+  <section class="wrap group">
+    <div class="lead">
+      <h2>Or do it by hand</h2>
+      <p>All videos on your phone in one place, with the tools to clean them up.</p>
+      <div class="show" aria-hidden="true"><div class="tiles"><span><svg viewBox="0 0 150 150" preserveAspectRatio="xMidYMid slice"><use href="#beach"/></svg><i>saves 65 % · about 12 min</i></span><span><svg viewBox="110 0 150 150" preserveAspectRatio="xMidYMid slice"><use href="#beach"/></svg><i>not worth compressing</i></span></div></div>
+    </div>
+    <div class="items">
+      <div><h3>Your videos by month</h3><p>Sort them by date, file size or data per second, and filter by folder. One tap shows only the ones worth compressing.</p></div>
+      <div><h3>See the saving first</h3><p>Select a video and Archivist compresses a few short samples to estimate how much space you would save and how long it takes.</p></div>
+      <div><h3>Now or tonight</h3><p>Start right away, also on battery, or add videos to the night. Below 30 % battery it warns you first.</p></div>
+      <div><h3>A queue you control</h3><p>See what is waiting, change the order, pause a video or remove it.</p></div>
+      <div><h3>Watch before you choose</h3><p>Open any video on the full screen and pull up its size, resolution, length, date and folder.</p></div>
+      <div><h3>Delete what you don't need</h3><p>Select videos and delete them together, including any originals Archivist still keeps of them.</p></div>
+    </div>
+  </section>
+  <section class="wrap group">
+    <div class="lead">
+      <h2>You always know what it is doing</h2>
+      <p>And nobody else does.</p>
+      <div class="show" aria-hidden="true"><div class="note-card"><small>Archivist</small><b>Compressing: 42 %, about 18 min left</b><span>beach.mp4 · 4 more waiting</span><i class="bar"><i></i></i><em>Pause</em><em>Stop</em></div></div>
+    </div>
+    <div class="items">
+      <div><h3>Progress you can see</h3><p>The notification shows the video, the percentage and the time left, with buttons to pause and stop. The app shows the same.</p></div>
+      <div><h3>Reasons, not silence</h3><p>If a video is skipped, History tells you why. It also lists what was replaced and what can be restored.</p></div>
+      <div><h3>Space you got back</h3><p>The home screen shows what last night saved, what is still waiting and which older videos could be compressed too.</p></div>
+      <div><h3>Knows your phone</h3><p>A two-minute test measures its speed, and it learns from every video it finishes to estimate the time.</p></div>
+      <div><h3>Private by design</h3><p>Everything happens on the phone. There is no account, and the app has no permission to use the internet.</p></div>
+      <div><h3>Light and dark</h3><p>Follows your phone, or stays the way you set it on Android 12 and newer.</p></div>
+    </div>
+  </section>
+  </div>
+
+  <section class="wrap group limits">
+    <div class="lead">
+      <h2>What it can't do yet</h2>
+      <p>This is an early version, tested on a Pixel 9. Try it on videos you have a copy of first.</p>
+    </div>
+    <div class="items">
+      <div><h3>Google Photos keeps its own copy</h3><p>Archivist can't change your cloud. If a video was already backed up, the large original stays there, and Photos may upload the smaller one as a second video.</p></div>
+      <div><h3>Space comes back a day later</h3><p>While the original is kept, both versions take up space. It is freed when the kept original is deleted.</p></div>
+      <div><h3>Don't uninstall it too soon</h3><p>Kept originals live inside the app. If you uninstall Archivist, they are deleted with it.</p></div>
+      <div><h3>Some videos are skipped</h3><p>Slow motion, Dolby Vision, HDR10, videos with MP3 sound or several sound tracks, and anything other than MP4 and MOV files.</p></div>
+      <div><h3>HDR needs Android 13</h3><p>On older versions, HDR videos can't be compressed with the effort levels.</p></div>
+      <div><h3>Some phones stop apps at night</h3><p>Certain brands close apps in the background. The settings link to help for your brand.</p></div>
+    </div>
   </section>
 
-  <section class="split">
-    <h2>Good to know</h2>
-    <ul>
-      <li><b>Your videos stay on the phone.</b> The app has no permission to use the internet.</li>
-      <li><b>You can change your mind.</b> The original is kept for one day after you replace it.</li>
-      <li><b>It is an early version.</b> Try it on videos you have a copy of first.</li>
-    </ul>
+  <section class="install" id="install">
+    <div class="wrap group">
+      <div class="lead">
+        <h2>How to install it</h2>
+        <a class="button" href="https://github.com/studio-asymetric/Archivist">Download on GitHub</a>
+      </div>
+      <ol class="items">
+        <li><h3>Open GitHub on your phone</h3><p>Tap the download button there.</p></li>
+        <li><h3>Open the downloaded file</h3><p>Android asks whether your browser may install apps. Allow it, then tap Install.</p></li>
+        <li><h3>Choose your video folders</h3><p>Then plug the phone in tonight.</p></li>
+      </ol>
+    </div>
   </section>
 </main>
 

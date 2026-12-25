@@ -39,7 +39,7 @@ data class Item(
 )
 
 /** One row per video the app has ever picked up. It is also the journal for safe replacement. */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "archivist.db", null, 2) {
+class Store private constructor(private val app: Context) : SQLiteOpenHelper(app, "archivist.db", null, 2) {
     /** Bumped on every change so screens can reload. */
     val changes = MutableStateFlow(0)
 
@@ -76,11 +76,13 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "a
     fun save(item: Item) {
         writableDatabase.update("items", values(item), "id = ?", arrayOf(item.id.toString()))
         changes.value++
+        Notifications.tidy(app)
     }
 
     fun delete(item: Item) {
         writableDatabase.delete("items", "id = ?", arrayOf(item.id.toString()))
         changes.value++
+        Notifications.tidy(app)
     }
 
     fun get(vararg status: Status): List<Item> {

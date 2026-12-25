@@ -127,7 +127,7 @@ private class Ask(val title: String, val text: String, val yes: String, val run:
 
 /** Everything that waits, in the order it will happen. Drag to reorder, swipe to take out. */
 @Composable
-fun Queue(back: () -> Unit) {
+fun Queue() {
     val context = LocalContext.current
     val view = LocalView.current
     val store = Store.get(context)
@@ -327,7 +327,7 @@ fun Queue(back: () -> Unit) {
         LazyColumn(Modifier.weight(1f), list, PaddingValues(top = LocalTopSpace.current, bottom = 8.dp)) {
             item("title") {
                 Column {
-                    Title("Queue", back)
+                    Title("Queue")
                     if (queue.isEmpty()) {
                         Text("Nothing is waiting. Pick videos under Videos.")
                         settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }

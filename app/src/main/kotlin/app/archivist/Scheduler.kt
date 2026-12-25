@@ -183,11 +183,14 @@ class AlarmReceiver : BroadcastReceiver() {
                     Scheduler.CHECK -> Scheduler.check(app)
                     Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
                     Scheduler.DECLINE -> { Scheduler.stopNight(app); Notifications.cancelEvening(app) }
-                    Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
+                    Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                        // After an update its own announcement has done its job.
+                        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Notifications.cancelNews(app)
                         if (Settings(app).setupDone) {
                             Scheduler.scheduleEvening(app)
                             ChargeWorker.schedule(app)
                         }
+                    }
                 }
             } finally {
                 pending.finish()

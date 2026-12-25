@@ -21,7 +21,11 @@ private val PARTS = listOf(
         "Jetpack (AndroidX, Compose, Media3, WorkManager), Kotlin and coroutines, and Guava, under the Apache License 2.0.",
         "apache-2.0.txt",
     ),
-    Triple("Strichpunkt Sans", "The typeface of the headlines, under the SIL Open Font License 1.1.", "ofl-1.1.txt"),
+    Triple(
+        "Strichpunkt Sans and Geist",
+        "Strichpunkt Sans, the typeface of the headlines, and Geist, used for numbers, © 2024 The Geist Project Authors. Both under the SIL Open Font License 1.1.",
+        "ofl-1.1.txt",
+    ),
 )
 
 @Composable

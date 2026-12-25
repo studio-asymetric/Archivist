@@ -1,24 +1,19 @@
 package app.archivist
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
+import android.graphics.fonts.FontStyle
+import android.graphics.Typeface
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-
-@OptIn(ExperimentalTextApi::class)
-private fun cut(weight: FontWeight) = Font(
-    R.font.strichpunkt_sans, weight,
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight), FontVariation.width(100f)),
-)
-
-private val strichpunkt = FontFamily(cut(FontWeight.Normal), cut(FontWeight.Medium), cut(FontWeight.SemiBold), cut(FontWeight.Bold))
 
 /*
  * Google's standard parts in the manner of Studio Asymetric's apps: a calm grey page, white panels
@@ -51,21 +46,46 @@ private val dark = darkColorScheme(
     outline = Color(0xFF4A4A4A), outlineVariant = Color(0xFF303030),
 )
 
+/**
+ * One weight of the app's lettering. Numbers are always in Geist: the file holds only the digits,
+ * so every other sign falls through to the headline face or to the phone's own font.
+ */
+private fun lettering(context: Context, weight: Int, headline: Boolean): FontFamily {
+    fun face(id: Int, settings: String) = android.graphics.fonts.FontFamily.Builder(
+        android.graphics.fonts.Font.Builder(context.resources, id).setFontVariationSettings(settings).setWeight(weight).build(),
+    ).build()
+    val builder = Typeface.CustomFallbackBuilder(face(R.font.geist_digits, "'wght' $weight"))
+    if (headline) builder.addCustomFallback(face(R.font.strichpunkt_sans, "'wght' $weight, 'wdth' 100"))
+    return FontFamily(builder.setSystemFallback("sans-serif").setStyle(FontStyle(weight, FontStyle.FONT_SLANT_UPRIGHT)).build())
+}
+
 /** Headlines carry the look; everything you read is in the phone's own font. */
-private val type = Typography().run {
-    fun androidx.compose.ui.text.TextStyle.own(weight: FontWeight? = null) =
-        copy(fontFamily = strichpunkt, fontWeight = weight ?: fontWeight)
-    copy(
-        displayLarge = displayLarge.own(), displayMedium = displayMedium.own(), displaySmall = displaySmall.own(),
-        headlineLarge = headlineLarge.own(FontWeight.Medium), headlineMedium = headlineMedium.own(FontWeight.Medium),
-        headlineSmall = headlineSmall.own(FontWeight.Medium), titleLarge = titleLarge.own(FontWeight.Medium),
-    )
+private fun type(context: Context): Typography {
+    val made = HashMap<Pair<Int, Boolean>, FontFamily>()
+    fun TextStyle.own(headline: Boolean = false, weight: FontWeight? = null): TextStyle {
+        val w = weight ?: fontWeight ?: FontWeight.Normal
+        return copy(fontWeight = w, fontFamily = made.getOrPut(w.weight to headline) { lettering(context, w.weight, headline) })
+    }
+    return Typography().run {
+        copy(
+            displayLarge = displayLarge.own(true), displayMedium = displayMedium.own(true), displaySmall = displaySmall.own(true),
+            headlineLarge = headlineLarge.own(true, FontWeight.Medium), headlineMedium = headlineMedium.own(true, FontWeight.Medium),
+            headlineSmall = headlineSmall.own(true, FontWeight.Medium), titleLarge = titleLarge.own(true, FontWeight.Medium),
+            titleMedium = titleMedium.own(), titleSmall = titleSmall.own(),
+            bodyLarge = bodyLarge.own(), bodyMedium = bodyMedium.own(), bodySmall = bodySmall.own(),
+            labelLarge = labelLarge.own(), labelMedium = labelMedium.own(), labelSmall = labelSmall.own(),
+        )
+    }
 }
 
 @Composable
-fun ArchivistTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (isSystemInDarkTheme()) dark else light,
-    typography = type,
-    shapes = Shapes(medium = RoundedCornerShape(10.dp)),
-    content = content,
-)
+fun ArchivistTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val type = remember { type(context) }
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) dark else light,
+        typography = type,
+        shapes = Shapes(medium = RoundedCornerShape(10.dp)),
+        content = content,
+    )
+}

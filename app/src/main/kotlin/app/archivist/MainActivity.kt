@@ -113,8 +113,8 @@ class MainActivity : ComponentActivity() {
                                     val room = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (page == "home") HEADER else 0.dp
                                     CompositionLocalProvider(LocalTopSpace provides room) {
                                         when (page) {
-                                            "settings" -> SettingsScreen(first = false) {}
-                                            "queue", "tonight" -> Queue { screen = "home" }
+                                            "settings" -> SettingsScreen(first = false, back = { screen = "home" }) {}
+                                            "queue", "tonight" -> Queue()
                                             "library", "older" -> Library(page == "older") { screen = "queue" }
                                             "review", "history" -> {
                                                 val title: @Composable () -> Unit = {
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Box { Header(header, name = named) }
+                    Box { Header(header, name = named) { screen = "settings" } }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             // What it showed stays on it while it slides away.
@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Phone.returns++
+        Notifications.tidy(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -359,6 +360,7 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val all = items(Status.DONE, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
     val write = rememberWriteRequest()
+    LaunchedEffect(all.size) { Notifications.seenHistory(context) }
     val scope = rememberCoroutineScope()
     val check = rememberBatteryCheck()
     var viewing by remember { mutableStateOf<Pair<Item, Video>?>(null) }

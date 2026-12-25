@@ -28,14 +28,14 @@ import androidx.compose.ui.unit.dp
 
 /** The places in the dock. [screens] are the pages that belong to a place, the first is its main page. */
 enum class Place(val label: String, val icon: Int, val iconOn: Int, vararg val screens: String) {
-    HOME("Home", R.drawable.ic_home, R.drawable.ic_home_on, "home", "queue", "tonight"),
+    HOME("Home", R.drawable.ic_home, R.drawable.ic_home_on, "home", "settings"),
     VIDEOS("Videos", R.drawable.ic_videos, R.drawable.ic_videos_on, "library", "older"),
-    REVIEW("Review", R.drawable.ic_review, R.drawable.ic_review_on, "review", "history"),
-    SETTINGS("Settings", R.drawable.ic_settings, R.drawable.ic_settings_on, "settings");
+    QUEUE("Queue", R.drawable.ic_queue, R.drawable.ic_queue_on, "queue", "tonight"),
+    REVIEW("Review", R.drawable.ic_review, R.drawable.ic_review_on, "review", "history");
 
     companion object {
         /** Pages opened from another page, without header and dock. */
-        fun inside(screen: String) = screen == "queue" || screen == "tonight"
+        fun inside(screen: String) = screen == "settings"
 
         fun of(screen: String) = entries.firstOrNull { screen in it.screens } ?: HOME
     }

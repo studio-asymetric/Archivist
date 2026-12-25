@@ -1,5 +1,9 @@
 package app.archivist
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.draw.drawBehind
@@ -73,7 +77,7 @@ fun rememberHeaderScroll(): HeaderScroll {
  * titles stay clear.
  */
 @Composable
-fun Header(scroll: HeaderScroll, name: Boolean) {
+fun Header(scroll: HeaderScroll, name: Boolean, settings: () -> Unit) {
     val page = MaterialTheme.colorScheme.background
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // Where the solid part ends: below the status bar, or below the name while it shows.
@@ -90,6 +94,9 @@ fun Header(scroll: HeaderScroll, name: Boolean) {
                 Box(Modifier.offset { IntOffset(0, scroll.offset.roundToInt()) }.fillMaxSize().padding(horizontal = 16.dp), Alignment.CenterStart) {
                     // As large as the names of the other pages.
                     Text("Archivist", style = MaterialTheme.typography.headlineLarge, maxLines = 1)
+                    IconButton(settings, Modifier.align(Alignment.CenterEnd).offset(x = 12.dp)) {
+                        Icon(painterResource(R.drawable.ic_gear), "Settings")
+                    }
                 }
             }
         }

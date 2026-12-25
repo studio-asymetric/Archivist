@@ -34,7 +34,7 @@ private fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) {
 
 /** Setup on first run, settings later. Changes are saved as they are made, once set up. */
 @Composable
-fun SettingsScreen(first: Boolean, done: () -> Unit) {
+fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     // Saved too, so the page keeps its place when a change of theme rebuilds it.
@@ -64,7 +64,7 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
 
     key(version) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Title(if (first) "Set up Archivist" else "Settings")
+            Title(if (first) "Set up Archivist" else "Settings", back)
             if (first) Text("Videos are compressed on this phone while it charges. Nothing is replaced until you say so.")
             if (!readable || !Media.canReadLocation(context)) {
                 Button(onClick = { ask.launch(Media.permissions()) }) { Text("Allow access to videos") }

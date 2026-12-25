@@ -141,7 +141,7 @@ object Notifications {
     fun result(context: Context, item: Item, text: String) {
         val done = text.startsWith("Ready")
         manager(context).notify(
-            100 + item.id.toInt(),
+            RESULT + item.id.toInt(),
             builder(context, "ask")
                 .setContentTitle(item.name)
                 .setContentText(text)
@@ -171,6 +171,37 @@ object Notifications {
     }
 
     private const val NEWS = 4
+
+    /**
+     * Takes away what has been dealt with, so that nothing about a sorted video stays hanging.
+     * Called whenever anything changes, and when the app is opened.
+     */
+    fun tidy(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val shown = manager.activeNotifications.map { it.id }
+        if (shown.isEmpty()) return
+        val store = Store.get(context)
+        shown.filter { it >= RESULT }.forEach {
+            val status = store.byId((it - RESULT).toLong())?.status
+            if (status != Status.REVIEW && status != Status.SKIPPED) manager.cancel(it)
+        }
+        if (MORNING in shown && store.get(Status.REVIEW).isEmpty()) manager.cancel(MORNING)
+        if (PAUSED in shown && store.get(Status.PAUSED).isEmpty()) manager.cancel(PAUSED)
+        if (EVENING in shown && store.get(Status.PLANNED).none { !it.urgent }) manager.cancel(EVENING)
+    }
+
+    /** History has been looked at, so "not compressed" has been read. */
+    fun seenHistory(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val store = Store.get(context)
+        manager.activeNotifications.filter { it.id >= RESULT && store.byId((it.id - RESULT).toLong())?.status == Status.SKIPPED }
+            .forEach { manager.cancel(it.id) }
+    }
+
+    /** The newer version is now the installed one. */
+    fun cancelNews(context: Context) = manager(context).cancel(NEWS)
+
+    private const val RESULT = 100
 
     fun cancelEvening(context: Context) = manager(context).cancel(EVENING)
 }

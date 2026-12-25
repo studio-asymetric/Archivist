@@ -39,7 +39,9 @@ fun Review(title: @Composable () -> Unit) {
     val store = Store.get(context)
     val review = items(Status.REVIEW)
     val interrupted = items(Status.REPLACING)
-    var yes by remember { mutableStateOf(setOf<Long>()) }
+    // What the user ticked or unticked. Anything untouched is ticked when its new copy is smaller.
+    var choice by remember { mutableStateOf(mapOf<Long, Boolean>()) }
+    fun ticked(item: Item) = choice[item.id] ?: (item.outputSize < item.size)
     var comparing by remember { mutableStateOf<Item?>(null) }
     var working by remember { mutableStateOf(false) }
     val write = rememberWriteRequest()
@@ -52,7 +54,7 @@ fun Review(title: @Composable () -> Unit) {
             item.output?.let { File(it).delete() }
             store.save(item.copy(status = Status.REJECTED, output = null))
         }
-        yes = yes - items.map { it.id }.toSet()
+        choice = choice - items.map { it.id }.toSet()
     }
 
     fun redo(item: Item) {
@@ -60,7 +62,7 @@ fun Review(title: @Composable () -> Unit) {
         item.output?.let { File(it).delete() }
         store.save(item.copy(status = Status.PLANNED, output = null, spec = better.encode(), urgent = false, note = null))
         Scheduler.startNight(context)
-        yes = yes - item.id
+        choice = choice - item.id
     }
 
     comparing?.let {
@@ -75,7 +77,7 @@ fun Review(title: @Composable () -> Unit) {
             dismissButton = { TextButton(onClick = { dropping = listOf() }) { Text("Cancel") } },
         )
     }
-    val chosen = review.filter { it.id in yes }
+    val chosen = review.filter { ticked(it) }
     Column(Modifier.padding(bottom = LocalDockSpace.current)) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = LocalTopSpace.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item("title") {
@@ -91,7 +93,7 @@ fun Review(title: @Composable () -> Unit) {
                                 Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             val all = chosen.size == review.size
-                            TextButton(onClick = { yes = if (all) setOf() else review.map { it.id }.toSet() }) {
+                            TextButton(onClick = { choice = review.associate { it.id to !all } }) {
                                 Text(if (all) "Select none" else "Select all")
                             }
                         }
@@ -121,7 +123,7 @@ fun Review(title: @Composable () -> Unit) {
                                 DropdownMenuItem({ Text("Looks worse? Redo tonight") }, { menu = false; redo(item) })
                             }
                         }
-                        Checkbox(item.id in yes, { yes = if (it) yes + item.id else yes - item.id })
+                        Checkbox(ticked(item), { choice = choice + (item.id to it) })
                     }
                 }
             }

@@ -104,6 +104,9 @@ object Media {
         return find(context, since, before, limit) { store.addIfNew(it.copy(position = position)) }
     }
 
+    /** Seconds. Without a recording date, the older of "added" and "changed" is closest to the truth. */
+    private fun created(takenMs: Long, added: Long, changed: Long) = if (takenMs > 0) takenMs / 1000 else minOf(added, changed)
+
     private const val FOUND = 1L shl 50
 
     /** Hands [take] up to [limit] videos worth compressing that the queue does not know yet. */
@@ -118,17 +121,18 @@ object Media {
             MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.DATE_MODIFIED,
-            MediaStore.MediaColumns.VOLUME_NAME,
+            MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED,
         )
         val watched = settings.folders
+        val candidates = mutableListOf<Pair<Long, Item>>()
         // MP4 and MOV only: writing an MP4 into an .mkv or .webm name would confuse other apps.
         context.contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns,
             "${MediaStore.MediaColumns.DATE_ADDED} >= ? AND ${MediaStore.MediaColumns.DATE_ADDED} < ? " +
                 "AND ${MediaStore.MediaColumns.MIME_TYPE} IN ('video/mp4','video/quicktime')",
-            arrayOf(since.toString(), before.toString()), "${MediaStore.MediaColumns.DATE_ADDED} DESC",
+            arrayOf(since.toString(), before.toString()), null,
         )?.use { c ->
-            while (added < limit && c.moveToNext()) {
+            while (c.moveToNext()) {
                 val folder = c.getString(2).orEmpty()
                 if (folder == ORIGINALS_FOLDER || !Rules.isWatched(folder, watched)) continue
                 val uri = ContentUris.withAppendedId(MediaStore.Video.Media.getContentUri(c.getString(8)), c.getLong(0))
@@ -136,21 +140,24 @@ object Media {
                 val duration = c.getLong(4)
                 val width = c.getInt(5)
                 val height = c.getInt(6)
-                if (store.byUri(uri) != null) continue
-                // One made by Archivist before a new install is left as it is.
-                if (Marker.has(context, original(context, uri))) continue
                 // Cheap check first: below the 30 fps threshold nothing qualifies, so do not open the file.
                 if (!Rules.isAboveThreshold(size, duration, width, height, 15f, settings.threshold)) continue
-                val fps = runCatching { probe(context, original(context, uri)).fps }.getOrDefault(30f)
-                if (!Rules.isAboveThreshold(size, duration, width, height, fps, settings.threshold)) continue
-                take(
-                    Item(
-                        uri = uri, name = c.getString(1), size = size, modified = c.getLong(7),
-                        durationMs = duration, width = width, height = height, fps = fps,
-                    ),
+                candidates += created(c.getLong(9), c.getLong(10), c.getLong(7)) to Item(
+                    uri = uri, name = c.getString(1), size = size, modified = c.getLong(7),
+                    durationMs = duration, width = width, height = height, fps = 0f,
                 )
-                added++
             }
+        }
+        // By when they were filmed, as under Videos. A new phone "adds" every old video on one day.
+        for ((_, item) in candidates.sortedByDescending { it.first }) {
+            if (added >= limit) break
+            if (store.byUri(item.uri) != null) continue
+            // One made by Archivist before a new install is left as it is.
+            if (Marker.has(context, original(context, item.uri))) continue
+            val fps = runCatching { probe(context, original(context, item.uri)).fps }.getOrDefault(30f)
+            if (!Rules.isAboveThreshold(item.size, item.durationMs, item.width, item.height, fps, settings.threshold)) continue
+            take(item.copy(fps = fps))
+            added++
         }
         return added
     }
@@ -182,8 +189,7 @@ object Media {
                                 uri = ContentUris.withAppendedId(MediaStore.Video.Media.getContentUri(c.getString(9)), c.getLong(0)),
                                 name = c.getString(1), folder = folder, size = c.getLong(3), durationMs = c.getLong(4),
                                 width = c.getInt(5), height = c.getInt(6),
-                                // Without a recording date, the older of "added" and "changed" is closest to the truth.
-                                created = if (c.getLong(11) > 0) c.getLong(11) / 1000 else minOf(c.getLong(7), c.getLong(8)),
+                                created = created(c.getLong(11), c.getLong(7), c.getLong(8)),
                                 modified = c.getLong(8),
                                 supported = c.getString(10) == "video/mp4" || c.getString(10) == "video/quicktime",
                                 hdr = c.getInt(12) == MediaFormat.COLOR_TRANSFER_HLG || c.getInt(12) == MediaFormat.COLOR_TRANSFER_ST2084,

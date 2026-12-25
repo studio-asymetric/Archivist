@@ -14,6 +14,8 @@ class NightPlan(
     val own: List<Item>, val fits: Int, val later: List<Item>,
     /** Work and room in seconds. [work] is null while this phone's speed is not known. */
     val work: Long?, val room: Long, val until: LocalTime,
+    /** Seconds for each waiting video, by id, and for each of [later], as far as known. */
+    val times: Map<Long, Long>, val laterTimes: List<Long>,
 ) {
     val tonight get() = own.take(fits) + later
 
@@ -35,18 +37,19 @@ class NightPlan(
             val store = Store.get(context)
             val waiting = store.get(Status.ENCODING, Status.PLANNED)
             // "Compress now" goes first. What of it is left when the night starts takes from the night.
-            val before = waiting.filter { it.urgent }.sumOf { seconds(context, it) ?: 0 }
+            val times = waiting.mapNotNull { item -> seconds(context, item)?.let { item.id to it } }.toMap()
+            val before = waiting.filter { it.urgent }.sumOf { times[it.id] ?: 0 }
             val room = (Rules.nightSeconds(LocalDateTime.now(), settings.plugInTime, settings.wakeTime, before) * USABLE).toLong()
             val own = waiting.filter { !it.urgent }
             val unchecked = store.get(Status.REVIEW)
             val found = Media.upcoming(context, (Media.ENOUGH_WAITING - unchecked.size - own.size).coerceAtLeast(0))
-            val times = own.map { seconds(context, it) }
-            if (times.any { it == null } || own.isEmpty() && found.firstOrNull()?.let { seconds(context, it) } == null) {
-                return NightPlan(own, own.size, found.take(FEW), null, room, settings.wakeTime)
+            if (own.any { it.id !in times } || own.isEmpty() && found.firstOrNull()?.let { seconds(context, it) } == null) {
+                return NightPlan(own, own.size, found.take(FEW), null, room, settings.wakeTime, times, emptyList())
             }
-            val ownTimes = times.filterNotNull()
+            val ownTimes = own.map { times.getValue(it.id) }
             val fits = Rules.fitting(ownTimes, room)
             val later = mutableListOf<Item>()
+            val laterTimes = mutableListOf<Long>()
             var work = ownTimes.sum()
             // The night stops when the copies nobody has checked take too much room; a copy is about half.
             var bytes = unchecked.sumOf { it.outputSize } + own.sumOf { it.size / 2 }
@@ -57,8 +60,9 @@ class NightPlan(
                 if (!first && (work + time > room || bytes > Rules.UNCHECKED_LIMIT)) break
                 work += time
                 later += item
+                laterTimes += time
             }
-            return NightPlan(own, fits, later, work, room, settings.wakeTime)
+            return NightPlan(own, fits, later, work, room, settings.wakeTime, times, laterTimes)
         }
 
         /** Working time for what is left of one video, or null if this phone's speed is not known. */

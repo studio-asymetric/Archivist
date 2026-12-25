@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -362,7 +363,10 @@ fun Queue(review: () -> Unit) {
                     is Line.Head -> Column(Modifier.animateItem()) {
                         if (line.section != Section.NOW) HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(line.section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            // Follows a video along while it is dragged. Held back ones take no time.
+                            val here = ids(shown, line.section).filter { byId[it]?.status != Status.PAUSED }
+                            val times = here.map { id -> running?.takeIf { it.id == id }?.secondsLeft(now) ?: plan?.times?.get(id) }
+                            Total(line.section.title, times.filterNotNull().takeIf { it.isNotEmpty() && it.size == times.size }?.sum(), Modifier.weight(1f))
                             if (line.section == Section.NEXT && queue.any { it.urgent }) {
                                 TextButton(onClick = { Scheduler.finishTonight(context) }) { Text("All to tonight") }
                             }
@@ -410,7 +414,8 @@ fun Queue(review: () -> Unit) {
                             item.status == Status.PAUSED -> "Paused"
                             active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
                             item.urgent -> if (running != null) "Waiting" else "Starting…"
-                            else -> "Once charging and left alone"
+                            // Stands once below the list, for all of them.
+                            else -> null
                         }
                         val place = if (lifted) {
                             Modifier.zIndex(1f).graphicsLayer { translationY = offset }.edgeToEdge()
@@ -465,7 +470,8 @@ fun Queue(review: () -> Unit) {
                                 QueuePicture(item, active?.done)
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    // One being compressed says itself how long it still takes.
+                                    Facts(listOfNotNull(state, size(item.size)).joinToString(" · "), plan?.times?.get(item.id).takeIf { active == null })
                                     // Only what is most often wanted here; the rest is behind the dots.
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         fun press(run: () -> Unit): () -> Unit = { tick(HapticFeedbackConstants.CONFIRM); run() }
@@ -510,12 +516,12 @@ fun Queue(review: () -> Unit) {
                     Column(Modifier.animateItem()) {
                         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (queue.isEmpty()) "Tonight" else if (plan?.work != null) "Also tonight" else "After that", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Total(if (queue.isEmpty()) "Tonight" else if (plan?.work != null) "Also tonight" else "After that", plan?.laterTimes?.takeIf { it.isNotEmpty() }?.sum())
                         }
                         Text(
                             when {
                                 plan?.work == null -> "Older videos from your folders, newest first" + if (queue.isEmpty()) "." else ", when the ones above are done."
-                                queue.isEmpty() -> "Older videos that should fit before ${plan?.until}, ${duration(plan?.work ?: 0)} of work."
+                                queue.isEmpty() -> "Older videos that should fit before ${plan?.until}."
                                 else -> "Older videos that should still fit before ${plan?.until}, when the ones above are done."
                             },
                             Modifier.padding(start = 4.dp, bottom = 8.dp),
@@ -523,14 +529,14 @@ fun Queue(review: () -> Unit) {
                         )
                     }
                 }
-                items(later, key = { "later-${it.uri}" }) { item ->
+                itemsIndexed(later, key = { _, it -> "later-${it.uri}" }) { index, item ->
                     Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(32.dp))
                         // Not in the queue yet, so without the waves of those that are.
                         QueuePicture(item.copy(status = Status.SKIPPED), null)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(size(item.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Facts(size(item.size), plan?.laterTimes?.getOrNull(index))
                             Action("To tonight") {
                                 tick(HapticFeedbackConstants.CONFIRM)
                                 Media.promote(context, item)
@@ -549,6 +555,23 @@ fun Queue(review: () -> Unit) {
             }
         }
         Spacer(Modifier.height(LocalDockSpace.current))
+    }
+}
+
+/** What a row says about its video, with its working time small behind it. */
+@Composable
+private fun Facts(text: String, seconds: Long?) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val colour = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(text, Modifier.weight(1f, fill = false).alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = colour)
+    if (seconds != null) Text(duration(seconds).removePrefix("about "), Modifier.alignByBaseline(), style = MaterialTheme.typography.labelSmall, color = colour, maxLines = 1)
+}
+
+/** A section's name with the time its videos take together. */
+@Composable
+private fun Total(title: String, seconds: Long?, modifier: Modifier = Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(title, Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    if (seconds != null) {
+        Text(duration(seconds), Modifier.alignByBaseline(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

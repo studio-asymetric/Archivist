@@ -214,4 +214,13 @@ class RulesTest {
         assertEquals(1, Rules.fitting(listOf(900, 1), 400))
         assertEquals(0, Rules.fitting(emptyList(), 400))
     }
+
+    @Test fun an_effort_never_measured_is_judged_by_another() {
+        fun speed(effort: String, tests: Map<String, Float>, reals: Map<String, Float>) =
+            Rules.expectedSpeed(effort, false, { tests[it] ?: 0f }, { reals[it] ?: 0f })
+        assertEquals(3f, speed("slow", emptyMap(), mapOf("fast" to 9f)), 0.01f)
+        assertEquals(9f, speed("fast", emptyMap(), mapOf("slow" to 3f)), 0.01f)
+        assertEquals(10f, speed("slow", mapOf("fast" to 30f), emptyMap()), 0.01f)
+        assertEquals(0f, speed("slow", emptyMap(), emptyMap()), 0f)
+    }
 }

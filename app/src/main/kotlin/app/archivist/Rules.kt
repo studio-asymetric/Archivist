@@ -129,6 +129,11 @@ object Rules {
      */
     fun expectedSpeed(effort: String, hdr: Boolean, test: (String) -> Float, real: (String) -> Float): Float {
         if (real(effort) > 0) return real(effort)
+        // Never tried or tested: judged by one that was, and how much longer efforts usually take.
+        if (test(effort) <= 0) {
+            val known = EFFORTS.firstOrNull { real(it) > 0 } ?: EFFORTS.firstOrNull { test(it) > 0 } ?: return 0f
+            return expectedSpeed(known, hdr, test, real) * Tuning.timeAgainstFast(known) / Tuning.timeAgainstFast(effort)
+        }
         val off = EFFORTS.filter { real(it) > 0 && test(it) > 0 }.map { real(it) / test(it) }
         return test(effort) * if (off.isNotEmpty()) off.average().toFloat() else if (hdr) 0.27f else 1f
     }

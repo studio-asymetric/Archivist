@@ -461,6 +461,22 @@ class PipelineTest {
         assertEquals(listOf("by hand"), store.get(Status.PLANNED).map { it.name })
     }
 
+    /** On a new phone every old video was added on the same day, so only the filming date tells. */
+    @Test fun older_videos_come_by_when_they_were_filmed() = runBlocking {
+        Settings(context).olderWhenQuiet = true
+        Thread.sleep(1100)
+        val file = makeVideo(File(context.cacheDir, "filmed2020.mp4"))
+        val bytes = file.readBytes()
+        val at = bytes.indices.first { String(bytes, it, 4, Charsets.ISO_8859_1) == "mvhd" }
+        // Seconds since 1904, right after the version.
+        java.nio.ByteBuffer.wrap(bytes).putInt(at + 8, (1_590_000_000L + 2_082_844_800L).toInt())
+        file.writeBytes(bytes)
+        val old = publish(file)
+        val order = Media.upcoming(context, 5, before = System.currentTimeMillis() / 1000 + 60).map { it.uri }
+        assertEquals(listOf(video, old), order)
+        assertEquals(Media.library(context).filter { it.uri in order }.sortedByDescending { it.created }.map { it.uri }, order)
+    }
+
     /** Older videos fill the night as far as this phone's speed allows. */
     @Test fun the_night_is_planned_by_speed() = runBlocking {
         val settings = Settings(context)

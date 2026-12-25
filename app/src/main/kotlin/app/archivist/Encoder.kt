@@ -55,7 +55,7 @@ object Encoder {
         context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
 
-    private fun hardwareBitrate(spec: Spec, probe: Probe): Int {
+    internal fun hardwareBitrate(spec: Spec, probe: Probe): Int {
         val (w, h) = spec.outputSize(probe.width, probe.height)
         return Rules.scaled(spec.hardwareBitrate, w, h, probe.fps)
     }
@@ -89,12 +89,18 @@ object Encoder {
      * Returns the finished, checked file. Throws [Skip] when the video should be left alone.
      * If cancelled, finished sections stay and the next call carries on from them.
      */
+    /** The software encoder's way to ordinary colours is made for HLG only; HDR10 stays HDR there. */
+    fun adjusted(wanted: Spec, before: Probe) =
+        if ((before.pq || before.hlg && before.eightBit) && wanted.software) wanted.copy(sdr = false) else wanted
+
+    /** Whether compressing with [wanted] would turn this video's HDR into ordinary colours. */
+    fun stripsHdr(wanted: Spec, before: Probe) = !before.hdr && (before.hlg || before.pq) && adjusted(wanted, before).sdr
+
     suspend fun compress(context: Context, item: Item, wanted: Spec, progress: (Float) -> Unit = {}): File {
         val source = Media.original(context, item.uri)
         val before = Media.probe(context, source)
         if (before.hdr) throw Skip("A kind of Dolby Vision that cannot be kept, so it is left as it is")
-        // The software encoder's way to ordinary colours is made for HLG only; HDR10 stays HDR there.
-        val spec = if ((before.pq || before.hlg && before.eightBit) && wanted.software) wanted.copy(sdr = false) else wanted
+        val spec = adjusted(wanted, before)
         if (before.fps > 100 && !spec.anyway) throw Skip("Slow motion, left as it is")
         if (before.audioTracks > 1 && !spec.anyway) throw Skip("Has several sound tracks, which would be lost")
         Joiner.unsupportedSound(context, source)?.let { throw Skip("Its kind of sound ($it) cannot be kept") }

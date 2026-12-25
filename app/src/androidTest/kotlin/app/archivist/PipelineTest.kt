@@ -426,6 +426,25 @@ class PipelineTest {
         else assertEquals(1, store.get(Status.SKIPPED).size)
     }
 
+    @Test fun one_second_test_shows_normal_colours_when_hdr_would_go() = runBlocking {
+        // The virtual phone's decoder crashes on 10-bit video; run this one on a real phone.
+        assumeFalse(Build.HARDWARE == "ranchu")
+        clean()
+        Settings(context).softwareAtNight = true
+        Settings(context).hdrToSdr = true
+        video = publish(makeHdrVideo(File(context.cacheDir, "hdr.mp4")))
+        Media.scan(context, since = 0)
+        val item = store.get(Status.PLANNED).first { it.name.startsWith("hdr") }
+        val before = Media.probe(context, Media.original(context, video))
+        assertTrue(Encoder.stripsHdr(Settings(context).spec(true), before))
+        val shown = Video(video, item.name, FOLDER, item.size, item.durationMs, item.width, item.height, 0, item.modified, supported = true, hdr = true)
+        val second = sample(context, shown, 500)
+        val after = Media.probe(context, Uri.fromFile(second))
+        Settings(context).hdrToSdr = false
+        assertFalse("still HDR", after.hlg)
+        assertTrue("not about a second: ${after.durationMs}", after.durationMs in 800..1300)
+    }
+
     @Test fun hdr_turns_into_the_right_ordinary_colours() {
         val w = 512
         val h = 288

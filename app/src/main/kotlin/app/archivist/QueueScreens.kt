@@ -164,7 +164,7 @@ private enum class Sort(val label: String) { DATE("Date"), SIZE("File size"), RA
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-fun Library(startWithOlder: Boolean, queued: () -> Unit) {
+fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     val store = Store.get(context)
@@ -276,6 +276,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
             compress = { previewing = null; chosen = setOf(video.uri); asking = true },
             gainsLittle = predictions[video.uri] == NOT_WORTH,
             limit = { defining = true },
+            settings = settingsPage,
             deleted = {
                 chosen = chosen - video.uri
                 scope.launch { all = withContext(Dispatchers.IO) { Media.library(context) } }

@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                                         when (page) {
                                             "settings" -> SettingsScreen(first = false, back = { screen = "home" }) {}
                                             "queue", "tonight" -> Queue()
-                                            "library", "older" -> Library(page == "older") { screen = "queue" }
+                                            "library", "older" -> Library(page == "older", { screen = "settings" }) { screen = "queue" }
                                             "review", "history" -> {
                                                 val title: @Composable () -> Unit = {
                                                     Column {

@@ -96,6 +96,19 @@ fun Preview(
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
         )
     }
+    // The setting that turns HDR into ordinary colours is worth a warning, and a look.
+    var strips by remember(video.uri) { mutableStateOf(false) }
+    var testFrom by remember { mutableStateOf<Long?>(null) }
+    val toSdr = Settings(context).hdrToSdr
+    LaunchedEffect(video.uri, toSdr) {
+        strips = toSdr && video.hdr && video.supported && withContext(Dispatchers.IO) {
+            runCatching {
+                val wanted = Settings(context).let { it.spec(it.softwareAtNight) }
+                Encoder.stripsHdr(wanted, Media.probe(context, Media.original(context, video.uri)))
+            }.getOrDefault(false)
+        }
+    }
+    testFrom?.let { HdrTest(video, it) { testFrom = null } }
     // The explanation of a video left alone needs room above the buttons.
     var explained by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
@@ -152,13 +165,24 @@ fun Preview(
                         val against = if (item == null) {
                             Rules.whyNot(video.supported, video.size, video.durationMs, video.width, video.height, Settings(context).threshold, gainsLittle)
                         } else null
-                        if (against != null) {
+                        val losing = strips && why == null && Rules.canCompress(item?.status)
+                        if (against != null || losing) {
                             Surface(Modifier.onSizeChanged { explained = with(density) { it.height.toDp() } + 4.dp }.padding(horizontal = 16.dp).padding(bottom = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("Not recommended", style = MaterialTheme.typography.titleSmall)
-                                    Text(against, style = MaterialTheme.typography.bodySmall)
+                                    if (losing) {
+                                        Text(
+                                            "Your setting turns HDR into normal colours, so this video would lose its extra brightness for good.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Button(onClick = { player.pause(); testFrom = player.currentPosition }) { Text("See why") }
+                                            if (settings != null) TextButton(onClick = { close(); settings() }) { Text("Change the setting") }
+                                        }
+                                    }
+                                    if (against != null) Text(against, style = MaterialTheme.typography.bodySmall)
                                     // Only the limit is something a setting can change.
-                                    if (limit != null && video.supported && !gainsLittle) {
+                                    if (against != null && limit != null && video.supported && !gainsLittle) {
                                         Button(onClick = { close(); limit() }) { Text("Change the limit") }
                                     }
                                 }

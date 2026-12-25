@@ -397,7 +397,8 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
     }
     val open: (Item) -> Unit = { item ->
         scope.launch {
-            val video = withContext(Dispatchers.IO) { Media.library(context).firstOrNull { it.uri == item.uri } }
+            val video = Media.last?.firstOrNull { it.uri == item.uri }
+                ?: withContext(Dispatchers.IO) { Media.library(context).firstOrNull { it.uri == item.uri } }
             if (video != null) viewing = item to video
             else Toast.makeText(context, "This video is no longer on the phone", Toast.LENGTH_SHORT).show()
         }

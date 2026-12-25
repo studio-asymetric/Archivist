@@ -131,8 +131,14 @@ object Media {
         return added
     }
 
+    /** The list as last read, so that a page can show it at once while reading it again. */
+    @Volatile var last: List<Video>? = null
+        private set
+
     /** Every video on the phone, for the library. */
-    fun library(context: Context): List<Video> {
+    fun library(context: Context): List<Video> = read(context).also { last = it }
+
+    private fun read(context: Context): List<Video> {
         if (!canRead(context)) return emptyList()
         val columns = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,

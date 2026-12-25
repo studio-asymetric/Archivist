@@ -1,5 +1,6 @@
 package app.archivist
 
+import android.util.LruCache
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
@@ -181,12 +182,20 @@ fun rememberDeleteRequest(): (List<Uri>, (List<Uri>) -> Unit) -> Unit {
     }
 }
 
+/** Pictures of videos already on screen once, up to 40 MB of them. */
+private val thumbnails = object : LruCache<Uri, Bitmap>(40_000_000) {
+    override fun sizeOf(key: Uri, value: Bitmap) = value.byteCount
+}
+
 @Composable
 fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.dp)) {
     val context = LocalContext.current
-    val image by produceState<Bitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
+    // One seen a moment ago is there at once, without fading in again.
+    val kept = remember(uri) { thumbnails.get(uri) }
+    val image by produceState(kept, uri) {
+        if (kept == null) value = withContext(Dispatchers.IO) {
             runCatching { context.contentResolver.loadThumbnail(uri, Size(640, 360), null) }.getOrNull()
+                ?.also { thumbnails.put(uri, it) }
         }
     }
     Box(modifier) {

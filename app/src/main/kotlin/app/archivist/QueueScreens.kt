@@ -180,7 +180,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     val check = rememberBatteryCheck()
     var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
     inspecting?.let { Inspect(it) { inspecting = null } }
-    var all by remember { mutableStateOf<List<Video>?>(null) }
+    var all by remember { mutableStateOf(Media.last) }
     var sort by remember { mutableStateOf(Sort.DATE) }
     var showing by remember { mutableStateOf(if (startWithOlder) Show.WORTH else Show.OPEN) }
     val worthwhileOnly = showing == Show.WORTH

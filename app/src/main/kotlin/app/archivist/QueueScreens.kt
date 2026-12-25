@@ -359,7 +359,7 @@ private fun HowNow(videos: List<Pair<Long, Float>>, hdr: Boolean, close: () -> U
                 val smaller = ((1 - Tuning.sizeAgainstFast(e)) * 100).roundToInt()
                 val text = listOfNotNull(
                     if (e == RECOMMENDED_EFFORT) "Small files at the best speed" else "Usually about $smaller % smaller than Fast",
-                    Benchmark.seconds(context, e, frames)?.let { "takes about ${duration(it)}" },
+                    Benchmark.seconds(context, e, frames)?.let { if (it < 60) "takes under a minute" else "takes about ${duration(it)}" },
                 )
                 Choice(e.replaceFirstChar { it.uppercase() }, text.joinToString(", "), effort == e) { effort = e }
             }

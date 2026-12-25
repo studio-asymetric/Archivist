@@ -46,7 +46,7 @@ data class Forecast(
         }
         return listOfNotNull(
             "saves about $savedPercent % (${size(range.first)} to ${size(range.last)} left)",
-            seconds?.let { "takes about ${duration(it)}" },
+            seconds?.let { if (it < 60) "takes under a minute" else "takes about ${duration(it)}" },
             difficulty,
         ).joinToString(" · ")
     }

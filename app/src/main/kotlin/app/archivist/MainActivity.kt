@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
@@ -270,11 +272,16 @@ private fun Home(go: (String) -> Unit) {
 private fun Link(icon: Int, title: String, text: String, open: () -> Unit) {
     Panel(onClick = open) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), null, Modifier.padding(end = 16.dp), tint = MaterialTheme.colorScheme.primary)
-            Column {
+            Box(
+                Modifier.padding(end = 14.dp).size(44.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) }
+            Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(text, style = MaterialTheme.typography.bodyMedium)
             }
+            // Says "there is more behind this".
+            Icon(painterResource(R.drawable.ic_next), null, Modifier.padding(start = 8.dp), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

@@ -249,11 +249,14 @@ half4 main(float2 at) {
     float2 way = float2(cos(angle), sin(angle));
     float2 from = 0.5 - way * 0.32 * lit, to = 0.5 + way * 0.32 * lit;
     float seen = smoothstep(0.0, 0.5, lit);
-    float stroke = min(seg(f, from, to), length(f - to) - 0.035);
-    float line = (1.0 - smoothstep(0.02, 0.055, stroke)) * seen * 0.85;
+    float stroke = seg(f, from, to);
+    float line = (1.0 - smoothstep(0.006, 0.034, stroke)) * seen * 0.8;
+    // Where each block moved from: a small, faint dot.
+    float start = (1.0 - smoothstep(0.045, 0.085, length(f - from))) * seen * 0.6;
+    line = max(line, start);
     // White lines and dots sit on a faint shadow, so they read on the pale parts of the background.
     float white = step(0.5, lines.r);
-    shade = max(shade, (1.0 - smoothstep(0.03, 0.14, stroke)) * seen * 0.4 * white);
+    shade = max(shade, (1.0 - smoothstep(0.02, 0.11, stroke)) * seen * 0.35 * white);
 
     // Shadow, then the lines on it, then the dots.
     float3 col = float3(0.22, 0.06, 0.55) * shade;

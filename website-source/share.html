@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- The picture messaging apps show for a link to the website. render.js turns it into website/share.jpg. -->
+<html lang="en"><meta charset="utf-8"><title>Link preview for the Archivist website</title>
+<link rel="stylesheet" href="../website/style.css">
+<style>
+body { width: 1200px; height: 630px; overflow: hidden; }
+.hero { width: 1200px; height: 630px; }
+.hero::before { background: linear-gradient(90deg, #04020Cd9, #04020C59 50%, transparent 75%); }
+.text { position: absolute; left: 72px; top: 0; height: 630px; display: flex; flex-direction: column; justify-content: center; }
+.name { display: flex; align-items: center; gap: 24px; font: 500 58px var(--head); }
+.name img { width: 88px; border-radius: 21px; }
+h1 { margin-top: 44px; font-size: 80px; line-height: 1.06; }
+.phone { position: absolute; width: 830px; right: -110px; top: -46px; }
+</style>
+<div class="hero">
+  <canvas class="field" data-colours="000000 04020C 0F0728 26115C 5230A8"></canvas>
+  <img class="phone" src="../website/phone.webp" alt="">
+  <div class="text"><div class="name"><img src="../website/icon.svg" alt="">Archivist</div><h1>Your videos<br>get smaller<br>while you sleep</h1></div>
+</div>
+<script src="../website/field.js"></script>
+</html>

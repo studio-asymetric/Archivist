@@ -1,5 +1,17 @@
 package app.archivist
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -399,48 +411,74 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 }
             }
         }
-        LazyVerticalGrid(
-            GridCells.Fixed(2), Modifier.weight(1f), grid,
-            contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = if (picked.isEmpty()) LocalDockSpace.current else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item("top", { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Title("Videos")
-                    Halves("All", "Worth compressing", worthwhileOnly) { worthwhileOnly = it; chosen = emptySet() }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { chosen = if (picked.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
-                            Text(if (picked.isEmpty()) "Select all ${shown.size}" else "Clear selection")
-                        }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { filtering = true }) {
-                            Icon(painterResource(R.drawable.ic_filter), null, Modifier.padding(end = 8.dp))
-                            Text(if (folder == "" && minimum < 1) "Sort and filter" else "Filtered")
-                        }
-                    }
-                    if (all == null) {
-                        Text("Looking…")
-                    } else if (shown.isEmpty()) {
-                        Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos found.")
-                    }
-                }
-            }
-            // Months only make sense while the newest come first.
-            val groups = if (sort == Sort.DATE) shown.groupBy { month(it.created) } else mapOf(null to shown)
+        // Months only make sense while the newest come first.
+        val groups = if (sort == Sort.DATE) shown.groupBy { month(it.created) } else mapOf(null to shown)
+        // What the scroll handle says at each place in the grid, in the grid's own order.
+        val places = buildList {
+            add("")
             groups.forEach { (month, videos) ->
-                if (month != null) item(month, { GridItemSpan(maxLineSpan) }, "month") { Heading(month) }
-                items(videos, { it.uri.toString() }, contentType = { "video" }) { video ->
-                    val badge = Rules.standing(known[video.uri]?.status, known[video.uri]?.urgent == true)
-                    val note = listOfNotNull(badge, "format not supported".takeIf { !video.supported })
-                    Tile(Modifier.animateItem(), video, note.joinToString(" · "), predictions[video.uri], video.uri in chosen, known[video.uri]?.onTheWay(), {
-                        // The one being compressed opens what is happening to it.
+                if (month != null) add(month)
+                videos.forEach {
+                    add(month ?: if (sort == Sort.SIZE) size(it.size) else "${it.bitrate / 1_000_000} Mbit/s")
+                }
+            }
+        }
+        val selecting = picked.isNotEmpty()
+        fun toggle(uri: android.net.Uri) { chosen = if (uri in chosen) chosen - uri else chosen + uri }
+        Box(Modifier.weight(1f)) {
+            LazyVerticalGrid(
+                GridCells.Fixed(2), Modifier.fillMaxSize(), grid,
+                contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = if (picked.isEmpty()) LocalDockSpace.current else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                item("top", { GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        Title("Videos")
+                        Halves("All", "Worth compressing", worthwhileOnly) { worthwhileOnly = it; chosen = emptySet() }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { chosen = if (picked.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
+                                Text(if (picked.isEmpty()) "Select all ${shown.size}" else "Clear selection")
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { filtering = true }) {
+                                Icon(painterResource(R.drawable.ic_filter), null, Modifier.padding(end = 8.dp))
+                                Text(if (folder == "" && minimum < 1) "Sort and filter" else "Filtered")
+                            }
+                        }
+                        if (all == null) {
+                            Text("Looking…")
+                        } else if (shown.isEmpty()) {
+                            Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos found.")
+                        }
+                    }
+                }
+                groups.forEach { (month, videos) ->
+                    if (month != null) item(month, { GridItemSpan(maxLineSpan) }, "month") {
+                        Row(Modifier.padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                            Text(month, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${if (videos.size == 1) "1 video" else "${videos.size} videos"} · ${size(videos.sumOf { it.size })}",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(videos, { it.uri.toString() }, contentType = { "video" }) { video ->
                         val item = known[video.uri]
-                        if (item?.status == Status.ENCODING || item?.status == Status.PAUSED) inspecting = item.id else previewing = video
-                    }) {
-                        chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri
+                        Tile(
+                            Modifier.animateItem(), video, item, predictions[video.uri], video.uri in chosen,
+                            open = {
+                                when {
+                                    selecting -> toggle(video.uri)
+                                    // The one being compressed opens what is happening to it.
+                                    item?.status == Status.ENCODING || item?.status == Status.PAUSED -> inspecting = item.id
+                                    else -> previewing = video
+                                }
+                            },
+                        ) { toggle(video.uri) }
                     }
                 }
             }
+            ScrollHandle(grid, places, Modifier.matchParentSize().padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current))
         }
         // The buttons slide in and out rather than pushing the grid in one step.
         Column(Modifier.animateContentSize()) { if (picked.isNotEmpty()) {
@@ -462,37 +500,123 @@ private fun month(seconds: Long): String =
     java.time.Instant.ofEpochSecond(seconds).atZone(java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy"))
 
-/** One video in the grid. The picture opens it, the name and the box select it. */
+/**
+ * One video in the grid. Everything said about it sits in the same place on every tile: where it
+ * stands at the top left, the box to select it at the top right, its size and length below.
+ * Tapping opens it, holding selects it.
+ */
 @Composable
-private fun Tile(modifier: Modifier, video: Video, note: String, estimate: String?, chosen: Boolean, working: Boolean?, open: () -> Unit, select: () -> Unit) {
-    val shape = MaterialTheme.shapes.medium
-    Column(modifier) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
-                .then(if (chosen) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                .clickable(onClickLabel = "Play", onClick = open),
-        ) {
-            Thumbnail(video.uri, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(3.dp) else Modifier))
-            // A veil of the moving waves over the one being compressed.
+private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String?, chosen: Boolean, open: () -> Unit, select: () -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    val inset by animateDpAsState(if (chosen) 8.dp else 0.dp, label = "chosen")
+    val mark = when (item?.status) {
+        null -> null
+        Status.PLANNED -> if (item.urgent) "Up next" else "Queued"
+        Status.ENCODING -> "Compressing"
+        Status.PAUSED -> "Paused"
+        Status.REVIEW, Status.REPLACING -> "Check"
+        Status.DONE -> "✓ Smaller"
+        Status.SKIPPED -> "Skipped"
+        Status.REJECTED, Status.RESTORED -> "Original kept"
+    }
+    Box(
+        modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(onClickLabel = "Open", onLongClickLabel = "Select", onLongClick = select, onClick = open)
+            .semantics { contentDescription = listOfNotNull(video.name, mark).joinToString(", ") },
+    ) {
+        Box(Modifier.fillMaxSize().padding(inset).clip(shape)) {
+            Thumbnail(video.uri, Modifier.fillMaxSize())
+            val working = item?.onTheWay()
+            // A veil of the moving pattern over the one being compressed.
             if (working != null) Working(Modifier.matchParentSize(), now = working)
-            // On the picture, so the grid does not move when it appears or changes.
-            if (estimate != null) Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { Label(estimate) }
-            Row(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (video.hdr) Label("HDR")
-                Label("${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60))
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))),
+            )
+            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text(size(video.size), color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(
+                        "${video.bitrate / 1_000_000} Mbit/s" + if (video.hdr) " · HDR" else "",
+                        color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    )
+                }
+                Text(
+                    "${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60),
+                    color = Color.White, style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
+        Column(Modifier.align(Alignment.TopStart).padding(8.dp).padding(end = 36.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (mark != null) Label(mark)
+            if (!video.supported) Label("Can't compress")
+            if (estimate != null) Label(estimate)
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).toggleable(chosen, role = Role.Checkbox) { select() }.padding(8.dp)
+                .size(24.dp).clip(CircleShape)
+                .background(if (chosen) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.25f))
+                .border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (chosen) Text("✓", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** A handle at the edge to run through a long list, saying where you are while you hold it. */
+@Composable
+private fun ScrollHandle(grid: LazyGridState, places: List<String>, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    var held by remember { mutableFloatStateOf(0f) }
+    var recently by remember { mutableStateOf(false) }
+    LaunchedEffect(grid.isScrollInProgress, dragging) {
+        if (grid.isScrollInProgress || dragging) recently = true else { delay(1500); recently = false }
+    }
+    val visible = grid.layoutInfo.visibleItemsInfo.size
+    val last = (places.size - visible).coerceAtLeast(1)
+    // The count on screen changes while scrolling; a drag in progress must not start over for it.
+    val end by rememberUpdatedState(last)
+    // Short lists do not need one.
+    if (places.size <= visible + 6 || visible == 0) return
+    val at = if (dragging) held else (grid.firstVisibleItemIndex.toFloat() / last).coerceIn(0f, 1f)
+    val shown by animateFloatAsState(if (recently) 1f else 0f, tween(250), label = "handle")
+    BoxWithConstraints(modifier) {
+        if (shown == 0f) return@BoxWithConstraints
+        val height = 52.dp
+        val room = maxHeight - height
+        val roomPx = with(LocalDensity.current) { room.toPx() }.coerceAtLeast(1f)
         Row(
-            Modifier.fillMaxWidth().toggleable(chosen, role = Role.Checkbox) { select() },
+            Modifier.align(Alignment.TopEnd).offset { IntOffset(12.dp.roundToPx(), (at * roomPx).roundToInt()) }.alpha(shown),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(video.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(size(video.size), style = MaterialTheme.typography.bodySmall)
+            if (dragging) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, shadowElevation = 4.dp) {
+                    Text(
+                        places.getOrElse((at * (places.size - 1)).roundToInt()) { "" }.ifEmpty { "Top" },
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
             }
-            Checkbox(chosen, null, Modifier.padding(8.dp))
+            Box(
+                Modifier.size(width = 36.dp, height = height).pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { held = (grid.firstVisibleItemIndex.toFloat() / end).coerceIn(0f, 1f); dragging = true },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
+                    ) { change, amount ->
+                        change.consume()
+                        held = (held + amount / room.toPx()).coerceIn(0f, 1f)
+                        scope.launch { grid.scrollToItem((held * end).roundToInt()) }
+                    }
+                },
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(Modifier.size(width = 6.dp, height = height).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+            }
         }
-        if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
     }
 }
 

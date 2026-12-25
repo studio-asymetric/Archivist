@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report a problem | Archivist</title>
+<meta name="theme-color" content="#F5F5F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131019" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/page.js" type="module"></script>
+</head>
+<body>
+<main>
+  <p class="brand"><img src="/icon.svg" alt="" width="32" height="32">Archivist</p>
+
+  <form id="form" hidden>
+    <h1>Report a problem</h1>
+    <p>Nothing is sent until you press Send.</p>
+    <label for="note">What went wrong?</label>
+    <textarea id="note" rows="4" maxlength="2000" placeholder="For example: it stopped halfway last night"></textarea>
+    <details class="card">
+      <summary><b>See everything that is sent</b><small id="phone"></small></summary>
+      <pre id="log"></pre>
+    </details>
+    <p class="small">No videos, pictures, file names or places. It goes to Studio Asymetric, who makes Archivist, and is deleted after 90 days.</p>
+    <p class="warn" id="error" role="alert" hidden></p>
+    <button id="send">Send report</button>
+  </form>
+
+  <section id="done" tabindex="-1" hidden>
+    <h1>Report sent</h1>
+    <p>Thank you. If you write to us about it, mention report <b id="id"></b>.</p>
+    <p>You can close this page and go back to Archivist.</p>
+  </section>
+
+  <section id="empty" hidden>
+    <h1>Report a problem</h1>
+    <p>Open Archivist on your phone and tap <b>Send report</b> in Settings. It brings you back here with the details filled in.</p>
+  </section>
+  <noscript><p>This page needs JavaScript to show and send the report.</p></noscript>
+</main>
+</body>
+</html>

@@ -1,0 +1,37 @@
+/* Colours are the app's own, as on archivist.asymetric.studio */
+@font-face { font-family: "Strichpunkt Sans"; src: url(/head.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#F5F5F4, #131019);
+  --card: light-dark(#FFFFFF, #1D1827);
+  --ink: light-dark(#1C1038, #FFFFFF);
+  --soft: light-dark(#605F68, #AFA9BD);
+  --line: light-dark(#DEDEDE, #302A3E);
+  --edge: light-dark(#85818F, #7A728C);
+  --purple: light-dark(#6A2BE0, #B99BFF);
+  --on-purple: light-dark(#FFFFFF, #1C1038);
+  --red: light-dark(#B3261E, #FFB4AB);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.5 Roboto, system-ui, sans-serif; }
+main { width: min(620px, 100% - 40px); margin: 24px auto 48px; }
+h1 { font: 500 34px/1.1 "Strichpunkt Sans", Roboto, system-ui, sans-serif; margin: 40px 0 12px; }
+p { margin: 0 0 20px; color: var(--soft); }
+p b { color: var(--ink); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font: 500 20px "Strichpunkt Sans", Roboto, sans-serif; }
+.brand img { border-radius: 8px; }
+.small { font-size: 15px; }
+.warn { color: var(--red); }
+label { display: block; font-weight: 600; margin-bottom: 8px; }
+textarea { width: 100%; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: inherit; font: inherit; resize: vertical; }
+textarea::placeholder { color: var(--soft); opacity: 1; }
+.card { margin: 16px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+summary { padding: 14px; cursor: pointer; overflow-wrap: anywhere; }
+summary b { font-weight: 600; }
+summary small { display: block; color: var(--soft); font-size: 14px; }
+.card p { padding: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { margin: 0; padding: 14px; border-top: 1px solid var(--line); max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, "Roboto Mono", monospace; }
+button { width: 100%; padding: 16px; border: 0; border-radius: 99px; background: var(--purple); color: var(--on-purple); font: 600 17px Roboto, system-ui, sans-serif; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
+#done:focus { outline: none; }

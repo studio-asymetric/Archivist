@@ -62,14 +62,16 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(screen) { header.show() }
                 val dock = !setup && !inside
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (dock) HEADER else 0.dp
+                val backdrop = rememberBackdrop()
+                val page = MaterialTheme.colorScheme.background
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom else 0.dp) {
+                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom else 0.dp, LocalTopSpace provides top) {
                         Column(
-                            Modifier.statusBarsPadding().padding(bottom = if (dock) 0.dp else bottom).imePadding()
+                            Modifier.fillMaxSize().backdrop(backdrop, page).padding(bottom = if (dock) 0.dp else bottom).imePadding()
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                                 .padding(horizontal = 16.dp).nestedScroll(header),
                         ) {
-                            if (dock) Header(header)
                             if (setup) {
                                 SettingsScreen(first = true) { setup = false; screen = "home" }
                             } else {
@@ -77,19 +79,24 @@ class MainActivity : ComponentActivity() {
                                     "settings" -> SettingsScreen(first = false) {}
                                     "queue", "tonight" -> Queue { screen = "home" }
                                     "library", "older" -> key(screen) { Library(screen == "older") { screen = "queue" } }
-                                    "review", "history" -> Column {
-                                        Title("Review")
-                                        Halves("To check", "History", screen == "history") { screen = if (it) "history" else "review" }
-                                        Spacer(Modifier.height(8.dp))
-                                        if (screen == "history") History() else Review()
+                                    "review", "history" -> {
+                                        val title: @Composable () -> Unit = {
+                                            Column {
+                                                Title("Review")
+                                                Halves("To check", "History", screen == "history") { screen = if (it) "history" else "review" }
+                                                Spacer(Modifier.height(8.dp))
+                                            }
+                                        }
+                                        if (screen == "history") History(title) else Review(title)
                                     }
                                     else -> Home(go)
                                 }
                             }
                         }
                     }
+                    Box { Header(header, name = dock) }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, go) }
+                        AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, backdrop, go) }
                     }
                 }
             }
@@ -125,7 +132,7 @@ private fun Home(go: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current + 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Status()
         if (review.isNotEmpty()) {
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
@@ -137,8 +144,12 @@ private fun Home(go: (String) -> Unit) {
         if (older > 0) Link("Older videos", "$older could be compressed") { go("older") }
 
         val kept = done.filter { it.backup != null }
-        Heading("Space freed")
-        Text(size(done.filter { it.backup == null }.sumOf { it.size - it.outputSize }), style = MaterialTheme.typography.headlineLarge)
+        Panel {
+            Column(Modifier.fillMaxWidth().dots().padding(16.dp)) {
+                Text("Space freed", style = MaterialTheme.typography.titleMedium)
+                Text(size(done.filter { it.backup == null }.sumOf { it.size - it.outputSize }), style = MaterialTheme.typography.displaySmall)
+            }
+        }
         if (kept.isNotEmpty()) {
             val until = kept.maxOf { it.replacedAt } + Settings(context).keepOriginalDays * 86_400_000L
             Text("${size(kept.sumOf { it.size })} more is freed when kept originals are deleted, by ${DateFormat.getDateInstance().format(Date(until))}.")
@@ -167,7 +178,7 @@ private fun Home(go: (String) -> Unit) {
 /** A row that opens another page. */
 @Composable
 private fun Link(title: String, text: String, open: () -> Unit) {
-    Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
+    Panel(onClick = open) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(text, style = MaterialTheme.typography.bodyMedium)
@@ -198,11 +209,18 @@ private fun Status() {
             )
         }) { Text("Turn on notifications") }
     }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Panel {
+        // The waves run while something is being compressed.
+        if (active != null) {
+            Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
+                WorkingField(Modifier.matchParentSize())
+                WorkingDots()
+            }
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (active != null) {
                 Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now), style = MaterialTheme.typography.titleMedium)
-                Text(active.name, style = MaterialTheme.typography.bodySmall)
+                Text(active.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(progress = { active.done }, modifier = Modifier.fillMaxWidth())
             } else {
                 val title = when {
@@ -211,20 +229,22 @@ private fun Status() {
                     else -> "Nothing is being compressed"
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall) }
+                Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
 }
 
 @Composable
-private fun History() {
+private fun History(title: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
     val all = items(Status.DONE, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
     val write = rememberWriteRequest()
-    Column {
-        if (all.isEmpty()) Text("Nothing here yet.")
-        LazyColumn(contentPadding = PaddingValues(bottom = LocalDockSpace.current)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current)) {
+            item {
+                title()
+                if (all.isEmpty()) Text("Nothing here yet.")
+            }
             items(all, key = { it.id }) { item ->
                 val text = when (item.status) {
                     Status.DONE -> "Replaced, ${size(item.size)} → ${size(item.outputSize)}"
@@ -245,5 +265,4 @@ private fun History() {
                 )
             }
         }
-    }
 }

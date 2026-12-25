@@ -22,6 +22,20 @@ object Rules {
 
     fun expectedSize(durationMs: Long, videoBitrate: Int): Long = (videoBitrate + 192_000L) * durationMs / 8_000
 
+    /** The newest result counts for half, so the guess follows the phone without jumping around. */
+    fun blend(old: Float, new: Float) = if (old > 0) (old + new) / 2 else new
+
+    /**
+     * Frames per second to expect. A real result for this effort counts most. Otherwise the speed
+     * test is corrected by how far off it was at other efforts. The test picture is easy: on a
+     * Pixel 9, real HDR video is about 3.7 times slower.
+     */
+    fun expectedSpeed(effort: String, hdr: Boolean, test: (String) -> Float, real: (String) -> Float): Float {
+        if (real(effort) > 0) return real(effort)
+        val off = EFFORTS.filter { real(it) > 0 && test(it) > 0 }.map { real(it) / test(it) }
+        return test(effort) * if (off.isNotEmpty()) off.average().toFloat() else if (hdr) 0.27f else 1f
+    }
+
     /** A watched folder includes the folders inside it. All paths end with a slash. */
     fun isWatched(folder: String, watched: Set<String>) = watched.any { folder.startsWith(it) }
 

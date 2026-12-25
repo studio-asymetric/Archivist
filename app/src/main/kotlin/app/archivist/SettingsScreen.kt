@@ -62,28 +62,36 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
     }
 
     key(version) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title(if (first) "Set up Archivist" else "Settings")
             if (first) Text("Videos are compressed on this phone while it charges. Nothing is replaced until you say so.")
             if (!readable || !Media.canReadLocation(context)) {
                 Button(onClick = { ask.launch(Media.permissions()) }) { Text("Allow access to videos") }
             }
-            WatchedFolders(all, settings.folders) { changed { settings.folders = it } }
-            if (settings.softwareAtNight) EffortChoice(settings) { changed(it) }
-            HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
-            Heading("Your night")
-            TextButton(onClick = { time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false } }) {
-                Text("I usually plug in at ${settings.plugInTime}")
+            Section {
+                WatchedFolders(all, settings.folders) { changed { settings.folders = it } }
             }
-            TextButton(onClick = { time(settings.wakeTime) { settings.wakeTime = it } }) { Text("I wake up at ${settings.wakeTime}") }
-            Toggle("Learn my plug-in time", settings.learnHours) { changed { settings.learnHours = it } }
-            var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
-            Text("Keep originals for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"}")
-            Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
-            Toggle("If I ignore the evening notification, compress anyway", settings.compressIfIgnored) {
-                changed { settings.compressIfIgnored = it }
+            Section {
+                if (settings.softwareAtNight) EffortChoice(settings) { changed(it) }
             }
+            Section {
+                HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
+            }
+            Section {
+                Heading("Your night")
+                TextButton(onClick = { time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false } }) {
+                    Text("I usually plug in at ${settings.plugInTime}")
+                }
+                TextButton(onClick = { time(settings.wakeTime) { settings.wakeTime = it } }) { Text("I wake up at ${settings.wakeTime}") }
+                Toggle("Learn my plug-in time", settings.learnHours) { changed { settings.learnHours = it } }
+                var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
+                Text("Keep originals for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"}")
+                Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
+                Toggle("If I ignore the evening notification, compress anyway", settings.compressIfIgnored) {
+                    changed { settings.compressIfIgnored = it }
+                }
 
+            }
             TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
             if (advanced) Advanced(settings) { changed(it) }
 
@@ -107,10 +115,18 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
     }
 }
 
+/** One subject of the settings, on its own panel. */
+@Composable
+private fun Section(content: @Composable ColumnScope.() -> Unit) = Panel {
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+}
+
 /** How hard x265 works. The picture target is the same for all of them. */
 @Composable
 private fun EffortChoice(settings: Settings, changed: (() -> Unit) -> Unit) {
     val context = LocalContext.current
+    // Say it for the kind of video this phone has actually been compressing.
+    val hdr = EFFORTS.any { settings.realSpeed(it, true) > 0 }
     Heading("Effort")
     Text("The picture stays almost the same as the original at every level. More effort takes longer and usually makes a smaller file.")
     Text("Used at night. Compress now asks you each time.", style = MaterialTheme.typography.bodySmall)
@@ -118,7 +134,7 @@ private fun EffortChoice(settings: Settings, changed: (() -> Unit) -> Unit) {
         val pick = { changed { settings.effort = effort } }
         val smaller = ((1 - Tuning.sizeAgainstFast(effort)) * 100).roundToInt()
         // Ten minutes of 1080p at 30 frames per second.
-        val time = Benchmark.seconds(context, effort, 18_000)?.let { "10 minutes of Full HD take ${duration(it)}" }
+        val time = settings.expectedSpeed(effort, hdr).takeIf { it > 0 }?.let { "10 minutes of Full HD${if (hdr) " HDR" else ""} take ${duration((18_000 / it).toLong())}" }
         val size = if (effort == RECOMMENDED_EFFORT) null else "Usually about $smaller % smaller than Fast"
         Choice(
             effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (recommended)" else "",
@@ -147,8 +163,9 @@ fun Choice(title: String, text: String, chosen: Boolean, pick: () -> Unit) {
 fun HdrToggle(on: Boolean, set: (Boolean) -> Unit) = Column {
     Heading("HDR videos")
     Toggle("Turn HDR into normal colours", on, set)
+    Text("Not recommended. Doesn't save space.", style = MaterialTheme.typography.labelLarge)
     Text(
-        "For screens and apps that show HDR badly. The extra brightness is gone for good once the original is deleted.",
+        "Only for screens and apps that show HDR badly. The extra brightness is gone for good.",
         style = MaterialTheme.typography.bodySmall,
     )
 }

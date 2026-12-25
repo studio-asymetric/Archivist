@@ -45,6 +45,16 @@ class Settings(context: Context) {
 
     fun setSpeed(effort: String, fps: Float) = prefs.edit().putFloat("fps_$effort", fps).apply()
 
+    /** What real compressions managed, in the same unit, apart for HDR and ordinary videos. */
+    fun realSpeed(effort: String, hdr: Boolean): Float = prefs.getFloat("real_${effort}_$hdr", 0f)
+
+    fun learnSpeed(effort: String, hdr: Boolean, fps: Float) =
+        prefs.edit().putFloat("real_${effort}_$hdr", Rules.blend(realSpeed(effort, hdr), fps)).apply()
+
+    /** The best guess for this phone and kind of video. 0 if nothing is known. */
+    fun expectedSpeed(effort: String, hdr: Boolean): Float =
+        Rules.expectedSpeed(effort, hdr, ::speed) { realSpeed(it, hdr) }
+
     /** Turn HDR videos into ordinary ones. Off, because the extra light is gone for good. */
     var hdrToSdr: Boolean
         get() = prefs.getBoolean("hdrToSdr", false)

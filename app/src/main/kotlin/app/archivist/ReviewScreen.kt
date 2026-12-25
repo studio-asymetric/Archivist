@@ -1,5 +1,8 @@
 package app.archivist
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
 import android.net.Uri
 import android.view.LayoutInflater
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,7 +32,7 @@ import java.io.File
 import kotlin.math.abs
 
 @Composable
-fun Review() {
+fun Review(title: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
     val store = Store.get(context)
     val review = items(Status.REVIEW)
@@ -43,42 +46,63 @@ fun Review() {
         FullPage({ comparing = null }) { Compare(it) { comparing = null } }
     }
     Column(Modifier.padding(bottom = LocalDockSpace.current)) {
-        if (review.isEmpty() && interrupted.isEmpty()) Text("Nothing to check.")
-        if (review.isNotEmpty()) Text("Anything you leave unmarked stays here for later.")
-        if (interrupted.isNotEmpty() && !working) {
-            Button(onClick = { write(interrupted) { fileWork.launch { Replacer.recover(context) } } }) { Text("Repair") }
-        }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = LocalTopSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item("title") {
+                Column {
+                    title()
+                    if (review.isEmpty() && interrupted.isEmpty()) Text("Nothing to check.")
+                    if (review.isNotEmpty()) Text("Nothing is replaced until you press the button below.")
+                    if (interrupted.isNotEmpty() && !working) {
+                        Button(onClick = { write(interrupted) { fileWork.launch { Replacer.recover(context) } } }) { Text("Repair") }
+                    }
+                }
+            }
             items(review, key = { it.id }) { item ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Thumbnail(item.uri)
-                        Text(item.name, style = MaterialTheme.typography.titleMedium)
-                        val saving = 100 - item.outputSize * 100 / item.size
-                        Text("${size(item.size)} → ${size(item.outputSize)} ($saving % smaller)")
-                        item.note?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { comparing = item }) { Text("Compare") }
-                            FilterChip(item.id in yes, { yes = if (item.id in yes) yes - item.id else yes + item.id }, { Text("Yes, replace") })
-                            TextButton(onClick = {
-                                item.output?.let { File(it).delete() }
-                                store.save(item.copy(status = Status.REJECTED, output = null))
-                                yes = yes - item.id
-                            }) { Text("No") }
+                Panel {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Thumbnail(item.uri, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(6.dp)))
+                        // What it is and what it would save.
+                        Column {
+                            Text(item.name, style = MaterialTheme.typography.titleMedium)
+                            val saving = 100 - item.outputSize * 100 / item.size
+                            Text("${size(item.size)} → ${size(item.outputSize)} · $saving % smaller", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            item.note?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }
-                        TextButton(onClick = {
-                            val better = NightWorker.specFor(context, item).better()
-                            item.output?.let { File(it).delete() }
-                            store.save(item.copy(status = Status.PLANNED, output = null, spec = better.encode(), urgent = false, note = null))
-                            Scheduler.startNight(context)
-                            yes = yes - item.id
-                        }) { Text("Looks worse? Try again tonight, stricter") }
+                        // Looking comes first ...
+                        OutlinedButton(onClick = { comparing = item }, modifier = Modifier.fillMaxWidth()) { Text("Compare the two") }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        // ... then the decision, side by side.
+                        Text("Which one do you want to keep?", style = MaterialTheme.typography.labelLarge)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = false, shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                onClick = {
+                                    item.output?.let { File(it).delete() }
+                                    store.save(item.copy(status = Status.REJECTED, output = null))
+                                    yes = yes - item.id
+                                },
+                            ) { Text("Original") }
+                            SegmentedButton(
+                                selected = item.id in yes, shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                onClick = { yes = if (item.id in yes) yes - item.id else yes + item.id },
+                            ) { Text("Smaller one") }
+                        }
+                        TextButton(
+                            onClick = {
+                                val better = NightWorker.specFor(context, item).better()
+                                item.output?.let { File(it).delete() }
+                                store.save(item.copy(status = Status.PLANNED, output = null, spec = better.encode(), urgent = false, note = null))
+                                Scheduler.startNight(context)
+                                yes = yes - item.id
+                            },
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) { Text("Looks worse? Redo tonight in better quality") }
                     }
                 }
             }
         }
         if (review.isNotEmpty()) {
-            TextButton(onClick = { yes = review.map { it.id }.toSet() }) { Text("Select all") }
+            if (review.size > 1) TextButton(onClick = { yes = review.map { it.id }.toSet() }) { Text("Smaller one for all") }
             val chosen = review.filter { it.id in yes }
             Button(
                 enabled = chosen.isNotEmpty() && !working,
@@ -95,7 +119,15 @@ fun Review() {
                         }
                     }
                 },
-            ) { Text(if (working) "Replacing…" else "Replace ${chosen.size}") }
+            ) {
+                Text(
+                    when {
+                        working -> "Replacing…"
+                        chosen.size == 1 -> "Replace 1 original"
+                        else -> "Replace ${chosen.size} originals"
+                    },
+                )
+            }
         }
     }
 }

@@ -59,7 +59,8 @@ fun Queue(back: () -> Unit) {
     val context = LocalContext.current
     val store = Store.get(context)
     val settings = remember { Settings(context) }
-    val queue = items(Status.PLANNED, Status.ENCODING, Status.PAUSED)
+    // What is on its way comes first.
+    val queue = items(Status.PLANNED, Status.ENCODING, Status.PAUSED).sortedBy { if (it.status == Status.ENCODING) 0 else if (it.onTheWay() != null) 1 else 2 }
     val tonight = queue.filter { !it.urgent && it.status == Status.PLANNED }
     val running by NightWorker.running.collectAsState()
     val check = rememberBatteryCheck()
@@ -78,7 +79,10 @@ fun Queue(back: () -> Unit) {
     }
     asking?.let { item ->
         // The list does not know which videos are HDR, so the choice is always offered here.
-        HowNow(listOf(item.durationMs to item.width * item.height * item.fps), hdr = true, close = { asking = null }) { spec ->
+        val isHdr by produceState(false, item.uri) {
+            value = withContext(Dispatchers.IO) { runCatching { Media.probe(context, item.uri).hdr }.getOrDefault(false) }
+        }
+        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr)), hdr = true, close = { asking = null }) { spec ->
             check {
                 store.save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode()))
                 Scheduler.startNow(context)
@@ -86,23 +90,32 @@ fun Queue(back: () -> Unit) {
         }
     }
     Column {
-        Title("Queue", back)
-        if (queue.isEmpty()) {
-            Text("Nothing is waiting. Pick videos under Videos.")
-            settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
-        }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = LocalTopSpace.current)) {
+            item("title") {
+                Column {
+                    Title("Queue", back)
+                    if (queue.isEmpty()) {
+                        Text("Nothing is waiting. Pick videos under Videos.")
+                        settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
+                    }
+                }
+            }
             items(queue.size, key = { queue[it].id }) { index ->
                 val item = queue[index]
                 val active = running?.takeIf { it.id == item.id }
                 val state = when {
                     item.status == Status.PAUSED -> "Paused"
                     active != null -> "Compressing, ${active.describe(now)}"
-                    item.urgent -> "Starting…"
+                    item.urgent -> if (running != null) "Up next" else "Starting…"
                     else -> "Tonight, once charging and left alone"
                 }
                 ListItem(
-                    leadingContent = { Thumbnail(item.uri, Modifier.size(56.dp)) },
+                    leadingContent = {
+                        Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium)) {
+                            Thumbnail(item.uri, Modifier.matchParentSize())
+                            if (active != null) Working(Modifier.matchParentSize()) else if (item.onTheWay() != null) Working(Modifier.matchParentSize(), now = false)
+                        }
+                    },
                     headlineContent = { Text(item.name) },
                     supportingContent = {
                         Column {
@@ -231,7 +244,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         ) { previewing = null }
     }
     if (asking) {
-        HowNow(selected.map { it.durationMs to it.width * it.height * 30f }, selected.any { it.hdr }, { asking = false }) { spec ->
+        HowNow(selected.map { Length(it.durationMs, it.width * it.height * 30f, it.hdr) }, selected.any { it.hdr }, { asking = false }) { spec ->
             check { add(true, spec) }
         }
     }
@@ -251,7 +264,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         }
         LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.weight(1f), grid,
-            contentPadding = PaddingValues(bottom = if (selected.isEmpty()) LocalDockSpace.current else 12.dp),
+            contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = if (selected.isEmpty()) LocalDockSpace.current else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item("top", { GridItemSpan(maxLineSpan) }) {
@@ -285,10 +298,14 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                         Status.DONE -> "compressed"
                         Status.REVIEW -> "waiting for review"
                         Status.SKIPPED, Status.REJECTED, Status.RESTORED -> "skipped"
-                        else -> "in the queue"
+                        else -> when (known[video.uri]?.onTheWay()) {
+                            true -> "compressing now"
+                            false -> "up next"
+                            null -> "in the queue"
+                        }
                     }
-                    val note = listOfNotNull(badge, predictions[video.uri], "format not supported".takeIf { !video.supported })
-                    Tile(video, note.joinToString(" · "), video.uri in chosen, { previewing = video }) {
+                    val note = listOfNotNull(badge, "format not supported".takeIf { !video.supported })
+                    Tile(video, note.joinToString(" · "), predictions[video.uri], video.uri in chosen, known[video.uri]?.onTheWay(), { previewing = video }) {
                         chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri
                     }
                 }
@@ -312,7 +329,7 @@ private fun month(seconds: Long): String =
 
 /** One video in the grid. The picture opens it, the name and the box select it. */
 @Composable
-private fun Tile(video: Video, note: String, chosen: Boolean, open: () -> Unit, select: () -> Unit) {
+private fun Tile(video: Video, note: String, estimate: String?, chosen: Boolean, working: Boolean?, open: () -> Unit, select: () -> Unit) {
     val shape = MaterialTheme.shapes.medium
     Column {
         Box(
@@ -321,6 +338,10 @@ private fun Tile(video: Video, note: String, chosen: Boolean, open: () -> Unit, 
                 .clickable(onClickLabel = "Play", onClick = open),
         ) {
             Thumbnail(video.uri, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(3.dp) else Modifier))
+            // A veil of the moving waves over the one being compressed.
+            if (working != null) Working(Modifier.matchParentSize(), now = working)
+            // On the picture, so the grid does not move when it appears or changes.
+            if (estimate != null) Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { Label(estimate) }
             Row(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (video.hdr) Label("HDR")
                 Label("${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60))
@@ -347,13 +368,16 @@ private fun Label(text: String) = Text(
     modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 2.dp),
 )
 
+/** What decides how long a video takes: its length, its pixels per second and whether it is HDR. */
+private class Length(val millis: Long, val pixels: Float, val hdr: Boolean)
+
 /**
  * Asks how to compress right now, starting from the last answer. [videos] are length in
  * milliseconds and pixels per second, to say how long it would take.
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun HowNow(videos: List<Pair<Long, Float>>, hdr: Boolean, close: () -> Unit, start: (Spec) -> Unit) {
+private fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     val last = remember { settings.nowSpec }
@@ -365,11 +389,12 @@ private fun HowNow(videos: List<Pair<Long, Float>>, hdr: Boolean, close: () -> U
             Text("Compress now", style = MaterialTheme.typography.headlineSmall)
             Choice("Video chip", "Quickest. Files are larger than with Fast at the same picture", effort == null) { effort = null }
             EFFORTS.forEach { e ->
-                val frames = videos.sumOf { (length, pixels) -> length / 1000.0 * pixels / (1920 * 1080) }.toLong()
+                // Each video at its own speed: HDR takes much longer.
+                val times = videos.map { Benchmark.seconds(context, e, (it.millis / 1000.0 * it.pixels / (1920 * 1080)).toLong(), it.hdr) }
                 val smaller = ((1 - Tuning.sizeAgainstFast(e)) * 100).roundToInt()
                 val text = listOfNotNull(
                     if (e == RECOMMENDED_EFFORT) "Small files at the best speed" else "Usually about $smaller % smaller than Fast",
-                    Benchmark.seconds(context, e, frames)?.let { "takes ${duration(it)}" },
+                    times.filterNotNull().takeIf { it.size == times.size }?.let { "takes ${duration(it.sum())}" },
                 )
                 Choice(e.replaceFirstChar { it.uppercase() }, text.joinToString(", "), effort == e) { effort = e }
             }
@@ -386,7 +411,7 @@ private fun HowNow(videos: List<Pair<Long, Float>>, hdr: Boolean, close: () -> U
     }
 }
 
-private const val CHECKING = "checking what it would save…"
+private const val CHECKING = "Estimating saved space"
 
 private suspend fun predictText(context: android.content.Context, video: Video): String = try {
     val settings = Settings(context)
@@ -395,9 +420,12 @@ private suspend fun predictText(context: android.content.Context, video: Video):
         durationMs = video.durationMs, width = video.width, height = video.height, fps = 30f,
     )
     val forecast = Predictor.predict(context, item, settings.spec(settings.softwareAtNight))
-    forecast.describe { android.text.format.Formatter.formatShortFileSize(context, it) }
+    forecast.describe()
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
 } catch (e: Exception) {
     "could not be checked"
 }
+
+/** true: being compressed. false: asked for now, so it follows. null: neither. */
+private fun Item.onTheWay(): Boolean? = if (status == Status.ENCODING) true else if (urgent && status == Status.PLANNED) false else null

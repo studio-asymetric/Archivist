@@ -36,20 +36,10 @@ data class Forecast(
     val savedPercent = (100 - (range.first + range.last) / 2 * 100 / original.coerceAtLeast(1)).toInt()
     val worthIt = Rules.savesEnough(original, (range.first + range.last) / 2)
 
-    fun describe(size: (Long) -> String): String {
-        if (!worthIt) return "not worth it, would save " + if (savedPercent > 0) "only about $savedPercent %" else "nothing"
-        val difficulty = when {
-            bitsPerPixel == null -> null
-            bitsPerPixel < 0.03 -> "easy to compress"
-            bitsPerPixel > 0.08 -> "hard to compress"
-            else -> null
-        }
-        return listOfNotNull(
-            "saves about $savedPercent % (${size(range.first)} to ${size(range.last)} left)",
-            seconds?.let { "takes ${duration(it)}" },
-            difficulty,
-        ).joinToString(" · ")
-    }
+    /** Short, because it lies on the video's picture. */
+    fun describe(): String =
+        if (!worthIt) "not worth compressing"
+        else listOfNotNull("saves $savedPercent %", seconds?.let { duration(it) }).joinToString(" · ")
 }
 
 /**
@@ -108,7 +98,10 @@ object Predictor {
         val middle = (picture * Tuning.sizeAgainstFast(spec.effort)).toLong() + sound
         Forecast(
             range = Rules.uncertainty(each).let { (middle * (1 - it)).toLong()..(middle * (1 + it)).toLong() },
-            seconds = (millis / 1000f * frames / sampled.coerceAtLeast(1) * Tuning.timeAgainstFast(spec.effort)).toLong(),
+            // Real results from this phone beat timing a few seconds of samples.
+            seconds = Settings(context).realSpeed(spec.effort, probe.hlg).takeIf { it > 0 }
+                ?.let { (frames * (w.toDouble() * h / (1920 * 1080)) / it).toLong() }
+                ?: (millis / 1000f * frames / sampled.coerceAtLeast(1) * Tuning.timeAgainstFast(spec.effort)).toLong(),
             bitsPerPixel = picture * 8.0 / (w.toDouble() * h * frames.coerceAtLeast(1)),
             original = item.size,
         )
@@ -196,8 +189,8 @@ object Benchmark {
     }
 
     /** Seconds needed for [frames] 1080p frames, or null if this effort was never measured. */
-    fun seconds(context: Context, effort: String, frames: Long): Long? =
-        Settings(context).speed(effort).takeIf { it > 0 }?.let { (frames / it).toLong() }
+    fun seconds(context: Context, effort: String, frames: Long, hdr: Boolean = false): Long? =
+        Settings(context).expectedSpeed(effort, hdr).takeIf { it > 0 }?.let { (frames / it).toLong() }
 }
 
 /**

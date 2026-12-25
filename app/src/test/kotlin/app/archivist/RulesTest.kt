@@ -62,18 +62,25 @@ class RulesTest {
 
     @Test fun header_goes_at_once_and_returns_after_half_a_screen() {
         val header = HeaderScroll(height = 100f, halfScreen = 500f)
-        fun scroll(y: Float) = header.onPreScroll(androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput)
+        fun at(y: Float) = androidx.compose.ui.geometry.Offset(0f, y)
+        fun scroll(moved: Float, left: Float = 0f) =
+            header.onPostScroll(at(moved), at(left), androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput)
         scroll(-60f)
-        assertEquals(-60f, header.offset)
-        scroll(-300f)
-        assertEquals(-100f, header.offset)
+        assertEquals(-60f, header.offset, 0.01f)
+        scroll(-2000f)
+        assertEquals(-100f, header.offset, 0.01f)
         scroll(400f)
-        assertEquals(-100f, header.offset)
+        assertEquals(-100f, header.offset, 0.01f)
         scroll(-10f) // Changing direction starts the count again.
         scroll(400f)
-        assertEquals(-100f, header.offset)
+        assertEquals(-100f, header.offset, 0.01f)
         scroll(130f)
-        assertEquals(0f, header.offset)
+        assertEquals(0f, header.offset, 0.01f)
+        scroll(-80f)
+        scroll(50f, left = 10f) // Reaching the top brings it back.
+        assertEquals(0f, header.offset, 0.01f)
+        scroll(0f, left = 0f) // A page too short to move keeps it.
+        assertEquals(0f, header.offset, 0.01f)
     }
 
     @Test fun folders_include_what_is_inside_them() {
@@ -86,5 +93,17 @@ class RulesTest {
         assertEquals(true, Rules.isWatched("DCIM/Trips/Rome/", setOf("DCIM/Trips/")))
         assertEquals(false, Rules.isWatched("DCIM/Trips 2/", setOf("DCIM/Trips/")))
         assertEquals(setOf("Movies/", "DCIM/"), Rules.addFolder(setOf("Movies/", "DCIM/Camera/"), "DCIM/"))
+    }
+
+    @Test fun time_estimates_follow_what_the_phone_really_did() {
+        val test = mapOf("fast" to 30f, "slow" to 10f)
+        fun expect(effort: String, hdr: Boolean, real: Map<String, Float>) =
+            Rules.expectedSpeed(effort, hdr, { test[it] ?: 0f }) { real[it] ?: 0f }
+        assertEquals(30f, expect("fast", false, emptyMap()), 0.01f)
+        assertEquals(8.1f, expect("fast", true, emptyMap()), 0.01f)
+        assertEquals(2.5f, expect("slow", true, mapOf("slow" to 2.5f)), 0.01f)
+        assertEquals(7.5f, expect("fast", true, mapOf("slow" to 2.5f)), 0.01f)
+        assertEquals(4f, Rules.blend(6f, 2f), 0.01f)
+        assertEquals(2f, Rules.blend(0f, 2f), 0.01f)
     }
 }

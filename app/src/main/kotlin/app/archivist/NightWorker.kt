@@ -143,12 +143,24 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 ?: if (item.urgent) settings.nowSpec else settings.spec(settings.softwareAtNight)
         }
 
+        /** Remembers how fast this went, also when stopped halfway, to estimate the next one better. */
+        private fun learn(context: Context, item: Item, spec: Spec, covered: Float, millis: Long) {
+            // Too little work says nothing about speed.
+            if (!spec.software || covered < 0.05f || millis < 30_000) return
+            val (w, h) = spec.outputSize(item.width, item.height)
+            val frames = covered * item.durationMs / 1000f * item.fps * (w.toFloat() * h / (1920 * 1080))
+            val hdr = runCatching { Media.probe(context, Media.original(context, item.uri)).hlg }.getOrNull() ?: return
+            Settings(context).learnSpeed(spec.effort, hdr, frames / (millis / 1000f))
+        }
+
         suspend fun compressOne(context: Context, store: Store, queued: Item) = oneAtATime.withLock {
             val item = store.byId(queued.id)
             if (item == null || (item.status != Status.PLANNED && item.status != Status.ENCODING)) return@withLock
             store.save(item.copy(status = Status.ENCODING))
             val began = System.currentTimeMillis()
             var from = -1f
+            var fromAt = 0L
+            var work: Spec? = null
             running.value = Running(item.id, item.name, 0f, began)
             Notifications.progress(context, running.value!!, item.urgent)
             try {
@@ -170,6 +182,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     }
                     val file = withContext(Dispatchers.Default) {
                         val spec = specFor(context, item)
+                        work = spec
                         // Hours of night work are not spent on a video that would hardly shrink.
                         if (spec.software && !item.urgent && item.spec == null && item.durationMs > 30_000 &&
                             !Encoder.started(context, item, spec)
@@ -182,7 +195,10 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         }
                         Encoder.compress(context, item, spec) {
                             // Finished sections are skipped at once; the estimate counts from there.
-                            if (from < 0 || it - from > 0 && running.value?.done == 0f) from = it
+                            if (from < 0 || it - from > 0 && running.value?.done == 0f) {
+                                from = it
+                                fromAt = System.currentTimeMillis()
+                            }
                             running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f))
                         }
                     }
@@ -205,6 +221,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 store.save(item.copy(status = Status.SKIPPED, note = text))
                 report(context, item, text)
             } finally {
+                work?.let { spec -> learn(context, item, spec, (running.value?.done ?: 0f) - from.coerceAtLeast(0f), System.currentTimeMillis() - fromAt) }
                 running.value = null
                 Notifications.cancelProgress(context)
             }

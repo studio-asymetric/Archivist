@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 // Pages further inside a place have their own way back, so header and dock make room.
                 val inside = Place.inside(screen)
                 val header = rememberHeaderScroll()
-                LaunchedEffect(screen) { header.show() }
+                LaunchedEffect(screen, setup) { header.show() }
                 val dock = !setup && !inside
                 // The app's name belongs to the home screen only.
                 val named = !setup && screen == "home"
@@ -148,6 +148,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        Phone.returns++
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("screen", screen)
@@ -183,6 +188,7 @@ private fun Home(go: (String) -> Unit) {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current + 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NightCard()
         Status()
         Appearing(review.size.takeIf { it > 0 }) { count ->
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
@@ -226,7 +232,7 @@ private fun Home(go: (String) -> Unit) {
                 OutlinedButton(onClick = { confirmPurge = true }) { Text("Storage is low. Delete kept originals now") }
             }
         }
-        PhoneSettings()
+        SkipPopup()
     }
     if (confirmPurge) {
         AlertDialog(
@@ -269,15 +275,6 @@ private fun Status() {
         }
     }
     val active = running
-    if (!context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
-        Text("Notifications are off, so you will not see progress, the evening plan or the morning review.", color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = {
-            context.startActivity(
-                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
-            )
-        }) { Text("Turn on notifications") }
-    }
     val last by NightWorker.finished.collectAsState()
     val store = Store.get(context)
     // A video that has just finished stays for a moment, with what it saved.

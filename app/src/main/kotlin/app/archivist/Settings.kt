@@ -121,6 +121,10 @@ class Settings(context: Context) {
         get() = prefs.getLong("since", 0)
         set(v) = prefs.edit().putLong("since", v).apply()
 
+    var sendCrashes: Boolean
+        get() = prefs.getBoolean("sendCrashes", true)
+        set(v) = prefs.edit().putBoolean("sendCrashes", v).apply()
+
     var setupDone: Boolean
         get() = prefs.getBoolean("setupDone", false)
         set(v) = prefs.edit().putBoolean("setupDone", v).apply()

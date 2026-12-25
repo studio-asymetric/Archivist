@@ -3,11 +3,7 @@ package app.archivist
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.app.UiModeManager
 import androidx.compose.foundation.clickable
-import android.content.Intent
 import android.os.Build
-import android.os.PowerManager
-import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -47,7 +43,8 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
         block()
         version++
     }
-    var readable by remember { mutableStateOf(Media.canRead(context)) }
+    // Looked at again on every return, in case it was allowed in the phone's settings.
+    var readable by remember(Phone.returns) { mutableStateOf(Media.canRead(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         readable = Media.canRead(context)
     }
@@ -142,16 +139,25 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             Group("This phone")
             Section {
                 Spacer(Modifier.height(12.dp))
-                PhoneSettings()
-                TextButton(onClick = { open(context, Intent.ACTION_VIEW, "https://dontkillmyapp.com") }) {
-                    Text("Phone stops apps at night? Help for your brand")
-                }
+                NightSteps()
+                SkipPopup()
+                TextButton(onClick = { NightReady.help(context) }) { Text("Phone stops apps at night? Help for your brand") }
+                Line()
+                Toggle("Send crash reports automatically", settings.sendCrashes) { changed { settings.sendCrashes = it } }
+                Text(
+                    "If Archivist crashes, it sends what it was doing and your phone model. No videos, names or places.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-            if (!first) OutlinedButton(onClick = { Report.send(context) }, modifier = Modifier.fillMaxWidth()) { Text("Send report") }
-            if (!first) Text(
-                "Opens your browser with what Archivist did lately: no videos, names or places. Nothing is sent until you press Send there. The app itself goes online only to check for a new version.",
-                Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
-            )
+            if (!first) {
+                var reporting by rememberSaveable { mutableStateOf(false) }
+                OutlinedButton(onClick = { reporting = true }, modifier = Modifier.fillMaxWidth()) { Text("Send report") }
+                if (reporting) SendReport { reporting = false }
+                Text(
+                    "Archivist goes online only to check for a new version and to send reports. Videos never leave the phone.",
+                    Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            }
             // The licence asks that people are told what they got.
             if (!first) Text(
                 "Archivist ${BuildConfig.VERSION_NAME}. Free software (GPL 3) with the x265 encoder. No warranty.",
@@ -282,26 +288,4 @@ private fun SpeedTest(changed: (() -> Unit) -> Unit) {
             }
         },
     ) { Text(measuring ?: "Test this phone's speed (about 2 minutes)") }
-}
-
-@Composable
-fun PhoneSettings() {
-    val context = LocalContext.current
-    fun request(action: String) {
-        if (!open(context, action, "package:${context.packageName}")) {
-            Toast.makeText(context, "Not available on this phone", Toast.LENGTH_SHORT).show()
-        }
-    }
-    Column {
-        if (!context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) {
-            OutlinedButton(onClick = { request(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) }) {
-                Text("Let it work all night")
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 31 && !MediaStore.canManageMedia(context)) {
-            OutlinedButton(onClick = { request(android.provider.Settings.ACTION_REQUEST_MANAGE_MEDIA) }) {
-                Text("Skip Android's pop-up when replacing (optional)")
-            }
-        }
-    }
 }

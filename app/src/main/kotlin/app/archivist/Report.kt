@@ -2,47 +2,64 @@ package app.archivist
 
 import android.app.ActivityManager
 import android.app.Application
+import android.app.ApplicationExitInfo
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.util.Base64
-import android.widget.Toast
 import androidx.media3.transformer.ExportException
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.zip.GZIPOutputStream
+import kotlin.concurrent.thread
 import org.json.JSONObject
+
+/** How sending went. */
+sealed interface Sent {
+    data class Done(val id: String) : Sent
+    /** [retry]: worth trying again later. */
+    data class Failed(val why: String, val retry: Boolean) : Sent
+}
 
 /**
  * A short diary of what the app did, for when something goes wrong. It holds no file names, folders,
- * links or places, and leaves the phone only if the person presses Send on the report page.
+ * links or places. It leaves the phone when the person presses Send, and after a crash if they
+ * leave that switch on.
  */
 object Report {
-    private const val PAGE = "https://reports.asymetric.studio/#r="
-    private const val LIMIT = 20_000
+    private const val SERVER = "https://reports.asymetric.studio/v1/reports"
+    private const val LOG = 60_000
+    private const val CRASH = 20_000
     private val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     private fun file(context: Context) = File(context.filesDir, "report.log")
+    private fun crashFile(context: Context) = File(context.filesDir, "crash.txt")
+    private fun prefs(context: Context) = context.getSharedPreferences("report", Context.MODE_PRIVATE)
 
     @Synchronized
     fun add(context: Context, line: String) {
         runCatching {
             val log = file(context)
             log.appendText("${time.format(LocalDateTime.now())} $line\n")
-            if (log.length() > 2 * LIMIT) log.writeText(log.readText().takeLast(LIMIT).substringAfter('\n'))
+            if (log.length() > LOG) log.writeText(log.readText().takeLast(LOG / 2).substringAfter('\n'))
         }
     }
+
+    fun read(context: Context): String = runCatching { file(context).readText() }.getOrDefault("").takeLast(LOG)
 
     /** Where it broke, without the error's own words: those often carry file names and addresses. */
     fun trace(e: Throwable): String = generateSequence(e) { it.cause }.take(4).joinToString("\ncaused by ") { one ->
         val code = if (one is ExportException) " ${one.errorCodeName}" else ""
-        one.javaClass.name + code + one.stackTrace.take(12).joinToString("") { "\n  at $it" }
+        one.javaClass.name + code + one.stackTrace.take(30).joinToString("") { "\n  at $it" }
     }
 
     fun error(context: Context, what: String, e: Throwable) = add(context, "$what: ${trace(e)}")
+
+    /** Written down now, sent at the next start: a dying app cannot be trusted to send. */
+    fun crashed(context: Context, text: String) {
+        add(context, "Crash: ${text.lineSequence().first()}")
+        runCatching { crashFile(context).writeText(text.take(CRASH)) }
+    }
 
     fun started(context: Context, item: Item, spec: Spec) {
         val probe = runCatching { Media.probe(context, Media.original(context, item.uri)) }.getOrNull()
@@ -55,29 +72,73 @@ object Report {
         )
     }
 
-    /** Notes how the app last closed, once. */
+    /** Marks a round of work, so a round that never ended can be told apart. */
+    fun round(context: Context, open: Boolean) = prefs(context).edit().putBoolean("round", open).apply()
+
+    /** Notes how the app last closed, once. Android killing it during work, or native code crashing, counts as a crash. */
     fun lastExit(context: Context) {
         val exit = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return
-        val prefs = context.getSharedPreferences("report", Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         if (prefs.getLong("exit", 0) == exit.timestamp) return
-        prefs.edit().putLong("exit", exit.timestamp).apply()
-        add(context, "The app had closed: reason ${exit.reason}, status ${exit.status}, memory ${exit.pss} kB")
+        val working = prefs.getBoolean("round", false)
+        prefs.edit().putLong("exit", exit.timestamp).putBoolean("round", false).apply()
+        val line = "reason ${exit.reason}, status ${exit.status}, memory ${exit.pss} kB"
+        add(context, "The app had closed: $line")
+        val native = exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+        val killed = working && exit.reason in listOf(
+            ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_SIGNALED,
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE, ApplicationExitInfo.REASON_ANR,
+        )
+        if (native || killed) runCatching {
+            if (!crashFile(context).exists()) crashFile(context).writeText("${if (native) "NativeCrash" else "KilledWhileWorking"}: $line")
+        }
     }
 
-    /** The report page's address, with everything in the part browsers never send to a server. */
-    fun link(context: Context): Uri {
-        val body = JSONObject()
-            .put("version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})".take(40))
-            .put("android", "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})".take(40))
-            .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}".take(80))
-            .put("log", runCatching { file(context).readText() }.getOrDefault("").takeLast(LIMIT))
-        val packed = ByteArrayOutputStream().also { bytes -> GZIPOutputStream(bytes).use { it.write(body.toString().toByteArray()) } }
-        return Uri.parse(PAGE + Base64.encodeToString(packed.toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
+    /** What the server receives. Too long a value would get the whole report refused, so each is cut. */
+    fun body(context: Context, note: String = "", log: String = read(context), crash: String = ""): JSONObject = JSONObject()
+        .put("version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})".take(40))
+        .put("android", "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})".take(40))
+        .put("phone", "${Build.MANUFACTURER} ${Build.MODEL}".take(80))
+        .put("note", note.take(2_000))
+        .put("log", log.takeLast(LOG))
+        .put("crash", crash.take(CRASH))
+
+    /** Blocking: call off the main thread. */
+    fun send(body: JSONObject): Sent = try {
+        val connection = URL(SERVER).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 15_000
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connection.setRequestProperty("User-Agent", "Archivist")
+        try {
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            answer(connection.responseCode) { connection.inputStream.bufferedReader().use { it.readText() } }
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: Exception) {
+        Sent.Failed("No connection. Try again later.", retry = true)
     }
 
-    fun send(context: Context) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link(context))) }
-            .onFailure { Toast.makeText(context, "No browser on this phone", Toast.LENGTH_SHORT).show() }
+    fun answer(code: Int, text: () -> String): Sent = when (code) {
+        201 -> Sent.Done(runCatching { JSONObject(text()).getString("id") }.getOrDefault(""))
+        400, 413, 415 -> Sent.Failed("The server did not accept the report.", retry = false)
+        429 -> Sent.Failed("Too many reports just now. Try again in an hour.", retry = true)
+        else -> Sent.Failed("The server is not answering. Try again later.", retry = true)
+    }
+
+    /** Sends a crash that is waiting, if the person has seen the switch and left it on. */
+    fun sendCrash(context: Context) {
+        val settings = Settings(context)
+        val file = crashFile(context)
+        if (!settings.setupDone || !settings.sendCrashes || !file.exists()) return
+        thread {
+            val crash = runCatching { file.readText() }.getOrNull() ?: return@thread
+            val sent = send(body(context, crash = crash))
+            if (sent is Sent.Done || (sent is Sent.Failed && !sent.retry)) file.delete()
+        }
     }
 }
 
@@ -87,9 +148,10 @@ class App : Application() {
         super.onCreate()
         val usual = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
-            Report.error(this, "Crash", e)
+            Report.crashed(this, Report.trace(e))
             usual?.uncaughtException(thread, e)
         }
         Report.lastExit(this)
+        Report.sendCrash(this)
     }
 }

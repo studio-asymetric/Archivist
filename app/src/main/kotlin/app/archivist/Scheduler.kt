@@ -66,6 +66,7 @@ object Scheduler {
 
     /** Android starts the work once the phone is charging and left alone. */
     fun startNight(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+        NightReady.planned(context)
         val constraints = Constraints.Builder()
             .setRequiresCharging(true)
             .setRequiresDeviceIdle(true)
@@ -108,6 +109,7 @@ object Scheduler {
     }
 
     fun stopNight(context: Context) {
+        NightReady.answered(context)
         WorkManager.getInstance(context).cancelUniqueWork(NIGHT_WORK)
     }
 

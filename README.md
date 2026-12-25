@@ -54,8 +54,9 @@ flowchart LR
 - **Undo.** The original is kept for the days you choose (7 to start with). It stays on the phone even if you uninstall.
 - **Looks the same to other apps.** Name, folder, date, location and HDR are kept.
 - **Choose the effort.** Software encoding (x265) from Fast to Slower, or the phone's video chip.
-- **Private.** Videos never leave the phone. The app goes online only to check for a new version.
-- **Send report**, if something breaks: opens your browser with a log that has no videos, names or places. Nothing is sent until you press Send.
+- **Private.** Videos never leave the phone. The app goes online only to check for a new version and to send reports.
+- **Set up for the night.** Shows what your phone still has to allow so work is not stopped, and takes you there.
+- **Reports.** **Send report** in Settings shows you what goes before you press Send. After a crash, a report is sent by itself; you can switch that off during setup. Neither has videos, file names or places.
 
 ## For developers
 
@@ -89,7 +90,8 @@ The virtual phone must be started with `-feature -HardwareDecoder`, or video dec
 | `Media.kt`, `Store.kt` | Finds videos and remembers what happened to them |
 | `Scheduler.kt`, `NightWorker.kt`, `Notifications.kt` | Evening notification and overnight work |
 | `Encoder.kt`, `Video.kt`, `X265.kt` | Compresses one video in sections and checks the result |
-| `Updates.kt`, `Report.kt` | New-version check and problem report |
+| `Updates.kt`, `Report.kt`, `SendReport.kt` | New-version check and problem reports |
+| `NightReady.kt` | What the phone must allow for night work |
 | `Replacer.kt` | Swaps, repairs and restores. The part that must never fail |
 | `Insight.kt` | Size prediction, speed test, learning your plug-in time |
 | `MainActivity.kt`, `ReviewScreen.kt`, `QueueScreens.kt`, `SettingsScreen.kt` | Everything you see |

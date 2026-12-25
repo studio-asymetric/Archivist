@@ -124,17 +124,18 @@ class PipelineTest {
         )!!.use { assertEquals("not listed among videos", 0, it.count) }
     }
 
-    /** The report must be readable by the page, and say nothing about which videos there are. */
+    /** The report says nothing about which videos there are, and stays within the server's limits. */
     @Test fun the_report_holds_no_names_or_places() {
         Report.error(context, "Could not compress", java.io.FileNotFoundException("/storage/emulated/0/DCIM/holiday.mp4 (denied)"))
-        val code = Report.link(context).toString().substringAfter("#r=")
-        assertTrue(code.matches(Regex("[A-Za-z0-9_-]+")))
-        val json = org.json.JSONObject(
-            java.util.zip.GZIPInputStream(android.util.Base64.decode(code, android.util.Base64.URL_SAFE).inputStream()).bufferedReader().readText(),
-        )
-        assertTrue(json.getString("log").contains("FileNotFoundException"))
-        assertFalse(json.getString("log").contains("holiday"))
-        listOf("version", "android", "phone").forEach { assertTrue(it, json.getString(it).isNotEmpty()) }
+        val body = Report.body(context, note = "x".repeat(3_000), crash = "y".repeat(30_000))
+        assertTrue(body.getString("log").contains("FileNotFoundException"))
+        assertFalse(body.getString("log").contains("holiday"))
+        assertEquals(2_000, body.getString("note").length)
+        assertEquals(20_000, body.getString("crash").length)
+        listOf("version", "android", "phone").forEach { assertTrue(it, body.getString(it).isNotEmpty()) }
+        assertEquals(Sent.Done("ABC"), Report.answer(201) { "{\"id\":\"ABC\"}" })
+        assertFalse((Report.answer(400) { "" } as Sent.Failed).retry)
+        assertTrue((Report.answer(503) { "" } as Sent.Failed).retry)
     }
 
     private fun row(uri: Uri): Map<String, String?> = context.contentResolver.query(uri, null, null, null, null)!!.use { c ->

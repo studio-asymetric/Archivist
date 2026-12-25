@@ -55,6 +55,8 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             working = true
             Scheduler.checkLater(context)
         }
+        if (!urgentOnly) NightReady.answered(context)
+        Report.round(context, true)
         var pickedUp = false
         try {
             coroutineScope {
@@ -91,6 +93,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 else -> "nothing left"
             }
             Report.add(context, "Round ended: $why")
+            Report.round(context, false)
             if (!urgentOnly) working = false
             if (Build.VERSION.SDK_INT >= 35 && isStopped && stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) {
                 Settings(context).longModeAgain = System.currentTimeMillis() + 18 * 3_600_000L
@@ -203,7 +206,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         }
                         Encoder.compress(context, item, spec) {
                             // Finished sections are skipped at once; the estimate counts from there.
-                            if (from < 0 || it - from > 0 && running.value?.done == 0f) {
+                            if (from < 0 || it > from && System.currentTimeMillis() - fromAt < 2_000) {
                                 from = it
                                 fromAt = System.currentTimeMillis()
                             }

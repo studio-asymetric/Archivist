@@ -32,7 +32,6 @@ a:focus-visible { outline: 3px solid var(--purple); outline-offset: 4px; border-
 .hero a:focus-visible { outline-color: #fff; }
 header { display: flex; justify-content: space-between; align-items: center; padding-top: 24px; }
 .brand { display: flex; align-items: center; gap: 12px; font: 500 22px var(--head); text-decoration: none; }
-.brand img { border-radius: 9px; }
 nav { display: flex; gap: clamp(16px, 2vw, 32px); }
 nav a { padding: 10px 0; text-decoration: none; }
 nav a:hover { text-decoration: underline; }

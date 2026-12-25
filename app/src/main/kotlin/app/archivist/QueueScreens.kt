@@ -274,6 +274,11 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
             video, known[video.uri], video.uri in chosen,
             select = { chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri },
             compress = { previewing = null; chosen = setOf(video.uri); asking = true },
+            gainsLittle = predictions[video.uri] == NOT_WORTH,
+            deleted = {
+                chosen = chosen - video.uri
+                scope.launch { all = withContext(Dispatchers.IO) { Media.library(context) } }
+            },
         ) { previewing = null }
     }
     if (asking) {

@@ -1,5 +1,7 @@
 package app.archivist
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,7 +42,7 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 fun Preview(
     video: Video, item: Item?, chosen: Boolean, select: (() -> Unit)?, compress: () -> Unit,
-    settings: (() -> Unit)? = null, close: () -> Unit,
+    settings: (() -> Unit)? = null, gainsLittle: Boolean = false, deleted: () -> Unit = {}, close: () -> Unit,
 ) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(true) }
@@ -65,6 +67,36 @@ fun Preview(
     val open = sheet.bottomSheetState.targetValue == SheetValue.Expanded
 
     val check = rememberBatteryCheck()
+    val delete = rememberDeleteRequest()
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Delete this video?") },
+            text = {
+                Text(
+                    "${size(video.size)} is deleted from this phone for good" +
+                        (if (item?.backup != null) ", together with its kept original" else "") +
+                        ". This can't be undone. Copies backed up elsewhere, such as in Google Photos, are not touched by Archivist.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    delete(listOf(video.uri)) { gone ->
+                        if (gone.isNotEmpty()) {
+                            fileWork.launch {
+                                Replacer.forget(context.applicationContext, gone)
+                                withContext(Dispatchers.Main) { deleted() }
+                            }
+                            close()
+                        }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+        )
+    }
     // The explanation of a video left alone needs room above the buttons.
     var explained by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
@@ -117,6 +149,18 @@ fun Preview(
                         // Only what makes sense for where this video stands.
                         // Left alone: say why, and what can be done about it.
                         val why = item?.note?.takeIf { item.status == Status.SKIPPED }
+                        // Not tried yet, but not recommended either: say why.
+                        val against = if (item == null) {
+                            Rules.whyNot(video.supported, video.size, video.durationMs, video.width, video.height, Settings(context).threshold, gainsLittle)
+                        } else null
+                        if (against != null) {
+                            Surface(Modifier.onSizeChanged { explained = with(density) { it.height.toDp() } + 4.dp }.padding(horizontal = 16.dp).padding(bottom = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Not recommended", style = MaterialTheme.typography.titleSmall)
+                                    Text(against, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                         if (why != null) {
                             Surface(Modifier.onSizeChanged { explained = with(density) { it.height.toDp() } + 4.dp }.padding(horizontal = 16.dp).padding(bottom = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -185,6 +229,11 @@ fun Preview(
                         onClick = close,
                         modifier = Modifier.statusBarsPadding().padding(12.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape),
                     ) { Icon(painterResource(R.drawable.ic_back), "Back", tint = Color.White) }
+                    // Not while it is being worked on.
+                    if (item?.status != Status.ENCODING && item?.status != Status.REPLACING) IconButton(
+                        onClick = { player.pause(); confirming = true },
+                        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                    ) { Icon(painterResource(R.drawable.ic_delete), "Delete", tint = Color.White) }
                 }
             }
         }

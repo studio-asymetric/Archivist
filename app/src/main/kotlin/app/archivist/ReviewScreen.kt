@@ -1,5 +1,9 @@
 package app.archivist
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
@@ -46,8 +50,6 @@ fun Review(title: @Composable () -> Unit) {
     var working by remember { mutableStateOf(false) }
     val write = rememberWriteRequest()
 
-    var dropping by remember { mutableStateOf(listOf<Item>()) }
-
     // The original stays; the smaller copy is thrown away.
     fun keep(items: List<Item>) {
         items.forEach { item ->
@@ -68,34 +70,46 @@ fun Review(title: @Composable () -> Unit) {
     comparing?.let {
         FullPage({ comparing = null }) { Compare(it) { comparing = null } }
     }
-    if (dropping.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { dropping = listOf() },
-            title = { Text(if (dropping.size == 1) "Keep the original?" else "Keep ${dropping.size} originals?") },
-            text = { Text("The smaller copies are thrown away. Your videos stay as they are.") },
-            confirmButton = { TextButton(onClick = { keep(dropping); dropping = listOf() }) { Text("Keep") } },
-            dismissButton = { TextButton(onClick = { dropping = listOf() }) { Text("Cancel") } },
-        )
-    }
     val chosen = review.filter { ticked(it) }
+    val kept = review.filterNot { ticked(it) }
+
+    /** One press does everything that was picked above. */
+    fun apply() {
+        if (chosen.isEmpty()) {
+            keep(kept)
+            return
+        }
+        val others = kept
+        write(chosen) { allowed ->
+            working = true
+            keep(others)
+            fileWork.launch {
+                allowed.forEach { item ->
+                    runCatching { Replacer.replace(context, item) }
+                        .onFailure {
+                            Report.error(context, "Could not replace", it)
+                            store.save(item.copy(note = "Nothing was changed: ${it.message}"))
+                        }
+                }
+                working = false
+            }
+        }
+    }
+
     Column(Modifier.padding(bottom = LocalDockSpace.current)) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = LocalTopSpace.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = LocalTopSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item("title") {
                 Column {
                     title()
                     if (review.isEmpty() && interrupted.isEmpty()) Text("Nothing to check.")
                     if (review.isNotEmpty()) {
-                        Text("Tap a video to compare. Tick the ones to replace.")
-                        val saved = review.sumOf { it.size - it.outputSize }
+                        Text("The smaller one is already picked. Nothing happens until you press the button below.")
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "${review.size} to check, ${size(saved)} to gain",
-                                Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                "${review.size} to check, ${size(chosen.sumOf { it.size - it.outputSize })} to gain",
+                                Modifier.weight(1f).padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            val all = chosen.size == review.size
-                            TextButton(onClick = { choice = review.associate { it.id to !all } }) {
-                                Text(if (all) "Select none" else "Select all")
-                            }
+                            if (kept.isNotEmpty()) TextButton(onClick = { choice = review.associate { it.id to true } }) { Text("Smaller for all") }
                         }
                     }
                     if (interrupted.isNotEmpty() && !working) {
@@ -104,58 +118,59 @@ fun Review(title: @Composable () -> Unit) {
                 }
             }
             items(review, key = { it.id }) { item ->
-                Panel(Modifier.animateItem(), onClick = { comparing = item }) {
-                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Thumbnail(item.uri, Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)))
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${size(item.size)} → ${size(item.outputSize)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val saving = 100 - item.outputSize * 100 / item.size
-                            Text("$saving % smaller", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                            item.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                Panel(Modifier.animateItem()) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().height(240.dp).clickable(onClickLabel = "Compare the two") { comparing = item }) {
+                            Thumbnail(item.uri, Modifier.fillMaxSize())
+                            Text(
+                                "Compare",
+                                Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            )
                         }
-                        Box {
-                            var menu by remember { mutableStateOf(false) }
-                            IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More") }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("Compare the two") }, { menu = false; comparing = item })
-                                DropdownMenuItem({ Text("Keep the original") }, { menu = false; dropping = listOf(item) })
-                                DropdownMenuItem({ Text("Looks worse? Redo tonight") }, { menu = false; redo(item) })
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column {
+                                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val saving = 100 - item.outputSize * 100 / item.size
+                                Text(
+                                    "${size(item.size)} → ${size(item.outputSize)} · $saving % smaller",
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                item.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                            }
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                SegmentedButton(
+                                    selected = !ticked(item), shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                    onClick = { choice = choice + (item.id to false) },
+                                ) { Text("Original") }
+                                SegmentedButton(
+                                    selected = ticked(item), shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                    onClick = { choice = choice + (item.id to true) },
+                                ) { Text("Smaller one") }
+                            }
+                            TextButton(onClick = { redo(item) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                Text("Looks worse? Redo tonight")
                             }
                         }
-                        Checkbox(ticked(item), { choice = choice + (item.id to it) })
                     }
                 }
             }
         }
         if (review.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = chosen.isNotEmpty() && !working, onClick = { dropping = chosen }) { Text("Keep originals") }
-                Button(
-                    enabled = chosen.isNotEmpty() && !working,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        write(chosen) { allowed ->
-                            working = true
-                            fileWork.launch {
-                                allowed.forEach { item ->
-                                    runCatching { Replacer.replace(context, item) }
-                                        .onFailure {
-                                            Report.error(context, "Could not replace", it)
-                                            store.save(item.copy(note = "Nothing was changed: ${it.message}"))
-                                        }
-                                }
-                                working = false
-                            }
-                        }
-                    },
-                ) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                if (kept.isNotEmpty()) Text(
+                    "Smaller copies you don't pick are thrown away.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(enabled = !working, modifier = Modifier.fillMaxWidth(), onClick = ::apply) {
+                    val originals = { n: Int -> if (n == 1) "1 original" else "$n originals" }
                     Text(
                         when {
                             working -> "Replacing…"
-                            chosen.isEmpty() -> "Replace"
-                            chosen.size == 1 -> "Replace 1 original"
-                            else -> "Replace ${chosen.size} originals"
+                            chosen.isEmpty() -> "Keep ${originals(kept.size)}"
+                            kept.isEmpty() -> "Replace ${originals(chosen.size)}"
+                            else -> "Replace ${chosen.size}, keep ${kept.size}"
                         },
                     )
                 }

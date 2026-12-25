@@ -84,6 +84,16 @@ object Rules {
     /** Waiting for its turn, so it can be taken out again. */
     fun canTakeOut(status: Status?) = status == Status.PLANNED || status == Status.PAUSED
 
+    /** Why a video that has not been tried yet is not recommended, in plain words. Null when it is fine. */
+    fun whyNot(supported: Boolean, sizeBytes: Long, durationMs: Long, width: Int, height: Int, threshold: Int, gainsLittle: Boolean = false): String? {
+        if (!supported) return "Archivist cannot compress this kind of video file."
+        if (gainsLittle) return "A short test run shows it would shrink by less than 20 %, which is not worth the work."
+        if (isAboveThreshold(sizeBytes, durationMs, width, height, 30f, threshold)) return null
+        fun rate(bits: Long) = String.format(java.util.Locale.US, "%.1f", bits / 1_000_000.0)
+        return "It is already lean: ${rate(bitrate(sizeBytes, durationMs))} Mbit/s, and your limit for this size is " +
+            "${rate(scaled(threshold, width, height, 30f).toLong())}. There is little to gain."
+    }
+
     /** For a video that was left alone: what the user can do about it, in plain words. */
     fun advice(note: String): String = when {
         note.startsWith("HDR10 or Dolby") -> "Archivist can keep this kind now. Try it again."

@@ -169,4 +169,11 @@ class RulesTest {
         assertFalse(Rules.eightBit("avc", 16))
         assertFalse(Rules.eightBit("dolby-vision", 256))
     }
+
+    @Test fun saysWhyAVideoIsNotRecommended() {
+        // 10 s of 1080p: 4 Mbit/s is lean, 40 Mbit/s is not.
+        assertTrue(Rules.whyNot(true, 5_000_000, 10_000, 1920, 1080, 16_000_000)!!.contains("4.0 Mbit/s"))
+        assertTrue(Rules.whyNot(true, 50_000_000, 10_000, 1920, 1080, 16_000_000) == null)
+        assertTrue(Rules.whyNot(false, 50_000_000, 10_000, 1920, 1080, 16_000_000) != null)
+    }
 }

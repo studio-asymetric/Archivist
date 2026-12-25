@@ -65,8 +65,8 @@ fun Dock(screen: String, backdrop: Backdrop, go: (String) -> Unit) {
                 val here = Place.of(screen) == place
                 val touch = remember { MutableInteractionSource() }
                 val pressed by touch.collectIsPressedAsState()
-                val scale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
-                val spot by animateColorAsState(if (here) colours.primary.copy(alpha = 0.12f) else Color.Transparent, label = "spot")
+                val scale by animateFloatAsState(if (pressed) 0.9f else 1f, quick(120), label = "press")
+                val spot by animateColorAsState(if (here) colours.primary.copy(alpha = 0.12f) else Color.Transparent, quick(), label = "spot")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().scale(scale).background(spot, CircleShape)
                         .selectable(here, touch, null, role = Role.Tab) { go(place.screens[0]) },
@@ -134,8 +134,8 @@ fun Halves(first: String, second: String, onSecond: Boolean, pick: (Boolean) -> 
 @Composable
 fun Tag(label: String, on: Boolean, pick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
-    val ground by animateColorAsState(if (on) colours.primary else colours.surfaceVariant, label = "tag")
-    val ink by animateColorAsState(if (on) colours.onPrimary else colours.onSurface, label = "ink")
+    val ground by animateColorAsState(if (on) colours.primary else colours.surfaceVariant, quick(140), label = "tag")
+    val ink by animateColorAsState(if (on) colours.onPrimary else colours.onSurface, quick(140), label = "ink")
     Surface(selected = on, onClick = pick, shape = RoundedCornerShape(8.dp), color = ground, contentColor = ink) {
         Text(label, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelLarge)
     }

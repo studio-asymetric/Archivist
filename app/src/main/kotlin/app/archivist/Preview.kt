@@ -210,7 +210,7 @@ private fun Details(video: Video, player: ExoPlayer, open: Boolean, toggle: () -
         }
     }
     // Its upper edge would peek out below the closed panel.
-    val shown by animateFloatAsState(if (open) 1f else 0f, label = "details")
+    val shown by animateFloatAsState(if (open) 1f else 0f, quick(), label = "details")
     val length = "${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60)
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = MaterialTheme.colorScheme.surface) {
         Column {

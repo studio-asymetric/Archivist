@@ -106,7 +106,8 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 AnimatedContent(
                                     screen, Modifier.fillMaxSize(),
-                                    transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(90)) },
+                                    // The new page arrives at once, rising a little; the old one is out of its way.
+                                    transitionSpec = { fadeIn(quick(180)) + slideInVertically(quick(240)) { it / 50 } togetherWith fadeOut(quick(70)) },
                                     contentKey = { if (it == "tonight") "queue" else it }, label = "page",
                                 ) { page ->
                                     // Each page keeps its own room at the top while it fades, so nothing shifts.
@@ -141,8 +142,8 @@ class MainActivity : ComponentActivity() {
                             if (notice != null) shown.value = notice
                             AnimatedVisibility(
                                 notice != null,
-                                enter = fadeIn(tween(500, delayMillis = 600)) + slideInVertically(tween(500, delayMillis = 600)) { it / 2 },
-                                exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 },
+                                enter = fadeIn(quick(320, 300)) + slideInVertically(quick(320, 300)) { it / 2 },
+                                exit = fadeOut(quick(140)) + slideOutVertically(quick(140)) { it / 2 },
                             ) {
                                 shown.value?.let {
                                     val measured = Modifier.onSizeChanged { size -> panelHeight = with(density) { size.height.toDp() } }
@@ -152,7 +153,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, backdrop, go) }
+                            AnimatedVisibility(dock, enter = slideInVertically(quick(240)) { it }, exit = slideOutVertically(quick(160)) { it }) { Dock(screen, backdrop, go) }
                         }
                     }
                 }
@@ -302,7 +303,7 @@ private fun Status() {
     Panel(Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = open != null) { inspecting = open }) {
         AnimatedContent(
             if (justDone != null) "done" else if (active != null) "working" else "idle",
-            transitionSpec = { fadeIn(tween(300, delayMillis = 90)) togetherWith fadeOut(tween(150)) }, label = "status",
+            transitionSpec = { fadeIn(quick(200, 40)) togetherWith fadeOut(quick(90)) }, label = "status",
         ) { state ->
             // What is on its way out keeps showing what it showed.
             val shownActive = remember { mutableStateOf(active) }.also { if (active != null) it.value = active }.value
@@ -351,7 +352,7 @@ private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
     val state = remember { MutableTransitionState(value != null) }
     state.targetState = value != null
     if (state.currentState || state.targetState) {
-        AnimatedVisibility(state, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { kept.value?.let { content(it) } }
+        AnimatedVisibility(state, enter = expandVertically(quick(240)) + fadeIn(quick(180)), exit = shrinkVertically(quick(180)) + fadeOut(quick(110))) { kept.value?.let { content(it) } }
     }
 }
 

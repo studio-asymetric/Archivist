@@ -1,5 +1,8 @@
 package app.archivist
 
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
@@ -351,3 +354,9 @@ fun Modifier.frosted(backdrop: Backdrop): Modifier {
         drawLayer(behind)
     }
 }
+
+/** Moves off quickly and settles gently. */
+private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+/** The app's way of changing from one state to another: short, and easing out. */
+fun <T> quick(millis: Int = 180, delay: Int = 0): TweenSpec<T> = tween(millis, delay, EaseOut)

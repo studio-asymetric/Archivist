@@ -147,7 +147,7 @@ fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.
         }
     }
     Box(modifier) {
-        val shown by animateFloatAsState(if (image == null) 0f else 1f, tween(250), label = "picture")
+        val shown by animateFloatAsState(if (image == null) 0f else 1f, quick(), label = "picture")
         image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), alpha = shown, contentScale = ContentScale.Crop) }
     }
 }

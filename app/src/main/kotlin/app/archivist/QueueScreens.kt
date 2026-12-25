@@ -439,7 +439,7 @@ private fun month(seconds: Long): String =
 @Composable
 private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String?, chosen: Boolean, unlikely: Boolean, open: () -> Unit, select: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
-    val inset by animateDpAsState(if (chosen) 8.dp else 0.dp, label = "chosen")
+    val inset by animateDpAsState(if (chosen) 8.dp else 0.dp, quick(140), label = "chosen")
     val mark = when (item?.status) {
         null -> null
         Status.PLANNED -> if (item.urgent) "Up next" else "Queued"
@@ -518,7 +518,7 @@ private fun ScrollHandle(grid: LazyGridState, places: List<String>, modifier: Mo
     // Short lists do not need one.
     if (places.size <= visible + 6 || visible == 0) return
     val at = if (dragging) held else (grid.firstVisibleItemIndex.toFloat() / last).coerceIn(0f, 1f)
-    val shown by animateFloatAsState(if (recently) 1f else 0f, tween(250), label = "handle")
+    val shown by animateFloatAsState(if (recently) 1f else 0f, quick(), label = "handle")
     BoxWithConstraints(modifier) {
         if (shown == 0f) return@BoxWithConstraints
         val height = 52.dp

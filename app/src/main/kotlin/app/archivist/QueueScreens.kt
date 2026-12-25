@@ -1,5 +1,11 @@
 package app.archivist
 
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.mutableIntStateOf
@@ -230,12 +236,22 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
         }
     }
 
+    // Counts each "Compress now", so that a second one gives the message its full time again.
+    var added by remember { mutableStateOf(0) }
+    var said by remember { mutableStateOf(false) }
+    LaunchedEffect(added) {
+        if (added == 0) return@LaunchedEffect
+        said = true
+        delay(6_000)
+        said = false
+    }
     fun add(urgent: Boolean, spec: Spec? = null) {
         scope.launch {
             withContext(Dispatchers.IO) { Media.enqueue(context, selected, urgent, spec) }
             chosen = emptySet()
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            queued()
+            // Started right away, the user stays here and carries on choosing.
+            if (urgent) added++ else queued()
         }
     }
 
@@ -431,6 +447,10 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                 }
             }
             ScrollHandle(grid, places, Modifier.matchParentSize().padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current))
+            Added(said, Modifier.align(Alignment.BottomCenter).padding(bottom = if (picked.isEmpty()) LocalDockSpace.current else 8.dp)) {
+                said = false
+                queued()
+            }
         }
         // The buttons slide in and out rather than pushing the grid in one step.
         Column(Modifier.animateContentSize()) { if (picked.isNotEmpty()) {
@@ -445,6 +465,19 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                 }
             }
         } }
+    }
+}
+
+/** Says that videos went into the queue, with the way there. */
+@Composable
+private fun Added(shown: Boolean, modifier: Modifier, open: () -> Unit) {
+    AnimatedVisibility(shown, modifier, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
+        Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Added to queue", Modifier.weight(1f))
+                TextButton(onClick = open, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)) { Text("Go to queue") }
+            }
+        }
     }
 }
 

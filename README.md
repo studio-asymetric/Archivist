@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="Archivist moth">
+
 # Archivist
 
 **Your videos, much smaller. Overnight, on your phone.** Nothing is replaced until you say yes.

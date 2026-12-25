@@ -62,6 +62,8 @@ class PipelineTest {
     }
 
     @After fun clean() {
+        // Also what a run that was cut off left behind.
+        Encoder.outputDir(context).deleteRecursively()
         store.get(*Status.entries.toTypedArray()).forEach { item ->
             item.backup?.let { Replacer.drop(context, it) }
             store.delete(item)

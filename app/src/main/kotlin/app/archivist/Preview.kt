@@ -29,7 +29,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -139,7 +138,7 @@ fun Preview(
         MaterialTheme(darkColorScheme(primary = Color(0xFFCDB5FF), onPrimary = Color(0xFF35008A), surface = Color(0xFF141414)), typography = MaterialTheme.typography) {
             BottomSheetScaffold(
                 scaffoldState = sheet,
-                sheetPeekHeight = 140.dp + explained + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                sheetPeekHeight = 200.dp + explained + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 sheetDragHandle = null,
                 sheetContainerColor = Color.Transparent,
                 sheetShadowElevation = 0.dp,
@@ -184,6 +183,12 @@ fun Preview(
                                 color = Color.White, style = MaterialTheme.typography.labelLarge,
                             )
                         }
+                        Surface(Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp), shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White) {
+                            Timeline(
+                                video.uri, video.durationMs, playing, { player.currentPosition }, { player.seekTo(it) },
+                                { player.playWhenReady = !player.playWhenReady }, Modifier.padding(end = 12.dp, top = 6.dp, bottom = 6.dp),
+                            )
+                        }
                         Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (video.supported && Rules.canCompress(item?.status)) {
                                 if (select != null) Pill(if (chosen) "Selected" else "Select", chosen, select)
@@ -203,7 +208,7 @@ fun Preview(
                                 }
                             }
                         }
-                        Details(video, player, open) {
+                        Details(video, open) {
                             scope.launch { if (open) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }
                         }
                     }
@@ -253,15 +258,7 @@ private fun Pill(text: String, on: Boolean, press: () -> Unit) = Surface(
 
 /** The panel: name and a short summary, and everything else once it is pulled up. */
 @Composable
-private fun Details(video: Video, player: ExoPlayer, open: Boolean, toggle: () -> Unit) {
-    var position by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(player) {
-        while (true) {
-            if (!dragging && player.duration > 0) position = player.currentPosition.toFloat() / player.duration
-            delay(100)
-        }
-    }
+private fun Details(video: Video, open: Boolean, toggle: () -> Unit) {
     // Its upper edge would peek out below the closed panel.
     val shown by animateFloatAsState(if (open) 1f else 0f, quick(), label = "details")
     val length = "${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60)
@@ -279,10 +276,6 @@ private fun Details(video: Video, player: ExoPlayer, open: Boolean, toggle: () -
                 Modifier.alpha(shown).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Slider(
-                    position, { dragging = true; position = it },
-                    onValueChangeFinished = { player.seekTo((position * player.duration.coerceAtLeast(0)).toLong()); dragging = false },
-                )
                 Fact("Bitrate", "${video.bitrate / 1_000_000} Mbit/s")
                 Fact("Picture", "${video.width} × ${video.height}" + if (video.hdr) ", HDR" else "")
                 Fact("Date", DateFormat.getDateInstance().format(Date(video.created * 1000)))

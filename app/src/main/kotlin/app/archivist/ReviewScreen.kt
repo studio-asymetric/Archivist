@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
@@ -9,10 +11,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import android.net.Uri
 import android.view.LayoutInflater
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -204,26 +202,16 @@ private fun Compare(item: Item, close: () -> Unit) {
     var original by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var moved by remember { mutableStateOf(Offset.Zero) }
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            if (original) "Original, ${size(item.size)}" else "Compressed, ${size(item.outputSize)}",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text("Hold to see the original. Pinch to zoom.")
+    var playing by remember { mutableStateOf(true) }
+    fun play() {
+        playing = !playing
+        players.forEach { it.playWhenReady = playing }
+    }
+    Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Title(if (original) "Original" else "Compressed", close)
+        Text(size(if (original) item.size else item.outputSize), style = MaterialTheme.typography.titleMedium)
         Box(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds().pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown()
-                    original = true
-                    do {
-                        val event = awaitPointerEvent()
-                        val change = event.calculateZoom()
-                        if (change != 1f) zoom = (zoom * change).coerceIn(1f, 8f)
-                        moved = if (zoom > 1f) moved + event.calculatePan() else Offset.Zero
-                    } while (event.changes.any { it.pressed })
-                    original = false
-                }
-            },
+            Modifier.weight(1f).fillMaxWidth().clipToBounds(),
         ) {
             players.forEachIndexed { i, player ->
                 AndroidView(
@@ -233,11 +221,34 @@ private fun Compare(item: Item, close: () -> Unit) {
                         .alpha(if (i == 1 && original) 0f else 1f),
                 )
             }
+            // Fingers on the picture: two zoom, one moves it when zoomed. Only holding still
+            // shows the original, so that pinching does not flip between the two.
+            Box(
+                Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { play() },
+                            onDoubleTap = {
+                                if (zoom > 1f) { zoom = 1f; moved = Offset.Zero } else zoom = 3f
+                            },
+                            onLongPress = { original = true },
+                            onPress = { tryAwaitRelease(); original = false },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, change, _ ->
+                            zoom = (zoom * change).coerceIn(1f, 8f)
+                            val x = size.width * (zoom - 1) / 2
+                            val y = size.height * (zoom - 1) / 2
+                            moved = Offset((moved.x + pan.x).coerceIn(-x, x), (moved.y + pan.y).coerceIn(-y, y))
+                        }
+                    },
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { players.forEach { it.playWhenReady = !it.playWhenReady } }) { Text("Play / pause") }
-            OutlinedButton(onClick = { players.forEach { it.seekTo(0) } }) { Text("From start") }
-            TextButton(onClick = close) { Text("Back") }
-        }
+        Timeline(
+            item.uri, item.durationMs, playing, { players[0].currentPosition },
+            { at -> players.forEach { it.seekTo(at) } }, ::play,
+        )
+        Text("Hold to see the original. Pinch or tap twice to zoom.", style = MaterialTheme.typography.bodySmall)
     }
 }

@@ -240,6 +240,18 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
             Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Title(item.name, back)
                 picture(Modifier.weight(1f).fillMaxWidth()) { play(!playing) }
+                Timeline(
+                    item.uri, minOf(parts.files.size * parts.lengthMs, item.durationMs), playing,
+                    position = { if (original) player.currentPosition else player.currentMediaItemIndex * parts.lengthMs + player.currentPosition },
+                    seek = {
+                        if (original) player.seekTo(it)
+                        else {
+                            val index = (it / parts.lengthMs).toInt().coerceAtMost(parts.files.size - 1)
+                            player.seekTo(index, it - index * parts.lengthMs)
+                        }
+                    },
+                    play = { play(!playing) },
+                )
                 Text("Tap to pause. Hold the picture to see the original.", style = MaterialTheme.typography.bodySmall)
             }
         }

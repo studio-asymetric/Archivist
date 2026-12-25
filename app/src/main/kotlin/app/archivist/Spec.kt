@@ -5,7 +5,7 @@ val EFFORTS = listOf("fast", "medium", "slow", "slower")
 const val RECOMMENDED_EFFORT = "fast"
 
 /** HandBrake's kind of quality number (RF), as set at "fast". Lower keeps more detail. */
-const val RECOMMENDED_QUALITY = 21
+const val RECOMMENDED_QUALITY = 22
 val QUALITY_RANGE = 18..28
 
 /**

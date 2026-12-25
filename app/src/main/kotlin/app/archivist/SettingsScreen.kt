@@ -299,7 +299,7 @@ private fun Quality(settings: Settings) {
     }
     Text(
         "Works like HandBrake's RF: a lower number keeps more detail. $RECOMMENDED_QUALITY is the default, " +
-            "a touch finer than HandBrake's usual 22, so the copy stays close to what you shot. " +
+            "the same as HandBrake's for HD video, so the copy stays close to what you shot. " +
             "Each step up saves roughly a tenth more space.",
         style = MaterialTheme.typography.bodySmall,
     )

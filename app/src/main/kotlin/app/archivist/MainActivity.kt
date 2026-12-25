@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                                     CompositionLocalProvider(LocalTopSpace provides room) {
                                         when (page) {
                                             "settings" -> SettingsScreen(first = false, back = { screen = "home" }) {}
-                                            "queue", "tonight" -> Queue()
+                                            "queue", "tonight" -> Queue { screen = "review" }
                                             "library", "older" -> Library(page == "older", { screen = "settings" }) { screen = "queue" }
                                             "review", "history" -> {
                                                 val title: @Composable () -> Unit = {

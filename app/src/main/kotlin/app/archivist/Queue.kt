@@ -56,7 +56,7 @@ private sealed class Line(val key: Any) {
 }
 
 private fun section(item: Item) = when {
-    item.status == Status.ENCODING || item.status == Status.REVIEW -> Section.NOW
+    item.status == Status.ENCODING -> Section.NOW
     item.urgent -> Section.NEXT
     else -> Section.TONIGHT
 }
@@ -127,15 +127,14 @@ private class Ask(val title: String, val text: String, val yes: String, val run:
 
 /** Everything that waits, in the order it will happen. Drag to reorder, swipe to take out. */
 @Composable
-fun Queue() {
+fun Queue(review: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
     val store = Store.get(context)
     val settings = remember { Settings(context) }
-    val finished by NightWorker.finished.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val justDone = items(Status.REVIEW).filter { it.id == finished?.id && finished?.fresh(now) == true }
-    val queue = justDone + items(Status.PLANNED, Status.ENCODING, Status.PAUSED)
+    val unchecked = items(Status.REVIEW)
+    val queue = items(Status.PLANNED, Status.ENCODING, Status.PAUSED)
     val byId = queue.associateBy { it.id }
     val running by NightWorker.running.collectAsState()
     val check = rememberBatteryCheck()
@@ -328,10 +327,12 @@ fun Queue() {
             item("title") {
                 Column {
                     Title("Queue")
-                    if (queue.isEmpty()) {
+                    if (queue.isEmpty() && unchecked.isEmpty()) {
                         Text("Nothing is waiting. Pick videos under Videos.")
                         settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
                     }
+                    // Part of the title's line of the list, so that dragging below counts as before.
+                    if (unchecked.isNotEmpty()) ToCheck(unchecked, review)
                 }
             }
             if (queue.isNotEmpty()) items(shown, key = { it.key }) { line ->
@@ -340,7 +341,7 @@ fun Queue() {
                         if (line.section != Section.NOW) HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(line.section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                            if (line.section == Section.NEXT && queue.any { it.urgent && it.status != Status.REVIEW }) {
+                            if (line.section == Section.NEXT && queue.any { it.urgent }) {
                                 TextButton(onClick = { Scheduler.finishTonight(context) }) { Text("All to tonight") }
                             }
                         }
@@ -374,9 +375,7 @@ fun Queue() {
                         val item = byId[line.id] ?: return@items
                         val lifted = held == item.id
                         val active = running?.takeIf { it.id == item.id }
-                        val ready = item.status == Status.REVIEW
                         val state = when {
-                            ready -> "Done, saves ${size(item.size - item.outputSize)}"
                             item.status == Status.PAUSED -> "Paused"
                             active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
                             item.urgent -> if (running != null) "Waiting" else "Starting…"
@@ -401,7 +400,7 @@ fun Queue() {
                         // A row can leave the list while held, for instance when its video is done. Put it down then.
                         DisposableEffect(item.id) { onDispose { if (held == item.id) end() } }
                         Swipe(
-                            place, enabled = !ready && held == null,
+                            place, enabled = held == null,
                             armed = { tick(HapticFeedbackConstants.CONFIRM) },
                             away = {
                                 if (item.status == Status.ENCODING) {
@@ -420,25 +419,23 @@ fun Queue() {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
-                                    Modifier.size(width = 32.dp, height = 56.dp).then(
-                                        if (ready) Modifier else Modifier.pointerInput(item.id) {
-                                            detectDragGestures(
-                                                onDragStart = { start() },
-                                                onDragEnd = { end() },
-                                                onDragCancel = { end() },
-                                            ) { change, amount -> change.consume(); move(amount.y) }
-                                        },
-                                    ),
+                                    Modifier.size(width = 32.dp, height = 56.dp).pointerInput(item.id) {
+                                        detectDragGestures(
+                                            onDragStart = { start() },
+                                            onDragEnd = { end() },
+                                            onDragCancel = { end() },
+                                        ) { change, amount -> change.consume(); move(amount.y) }
+                                    },
                                     Alignment.CenterStart,
                                 ) {
-                                    if (!ready) Icon(painterResource(R.drawable.ic_drag), "Drag to move", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(painterResource(R.drawable.ic_drag), "Drag to move", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                QueuePicture(item, if (ready) 1f else active?.done)
+                                QueuePicture(item, active?.done)
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     // Only what is most often wanted here; the rest is behind the dots.
-                                    if (!ready) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         fun press(run: () -> Unit): () -> Unit = { tick(HapticFeedbackConstants.CONFIRM); run() }
                                         when {
                                             item.status == Status.ENCODING -> Action("Pause", press { Scheduler.pause(context) })
@@ -451,7 +448,7 @@ fun Queue() {
                                 val paused = item.status == Status.PAUSED
                                 val here = section(item)
                                 fun others(wanted: Section) = ids(lines(queue), wanted).filter { it != item.id }
-                                if (!ready) More(
+                                More(
                                     listOfNotNull(
                                         ("Compress now" to { asking = item }).takeIf { !item.urgent && item.status != Status.ENCODING },
                                         ("Move to tonight" to { Scheduler.finishTonight(context, item.id) }).takeIf { item.urgent },
@@ -487,6 +484,32 @@ fun Queue() {
         }
         Spacer(Modifier.height(LocalDockSpace.current))
     }
+}
+
+/** Finished videos nobody has looked at yet: the first few, and the way to all of them. */
+@Composable
+private fun ToCheck(items: List<Item>, review: () -> Unit) = Column(Modifier.padding(bottom = 4.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("To check", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        TextButton(onClick = review) { Text(if (items.size > 1) "Review all ${items.size}" else "Review") }
+    }
+    items.take(3).forEach { item ->
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Review", onClick = review).padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.width(32.dp))
+            QueuePicture(item, 1f)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "Done, saves ${size(item.size - item.outputSize)}",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /**

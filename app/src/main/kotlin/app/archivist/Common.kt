@@ -57,7 +57,7 @@ fun Title(text: String, back: (() -> Unit)? = null) {
         if (back != null) {
             IconButton(onClick = back, modifier = Modifier.offset(x = (-12).dp).size(40.dp)) { Icon(painterResource(R.drawable.ic_back), "Back") }
         }
-        Text(text, style = MaterialTheme.typography.headlineLarge)
+        Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

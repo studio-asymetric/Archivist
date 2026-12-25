@@ -201,18 +201,20 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
         player.prepare()
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val ratio = if (item.height > 0) item.width.toFloat() / item.height else 16f / 9
-        Box(
-            Modifier.fillMaxWidth().heightIn(max = 420.dp).aspectRatio(ratio.coerceIn(0.5f, 2.4f))
-                .clip(RoundedCornerShape(16.dp)).background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            AndroidView({ PlayerView(it).apply { this.player = player; useController = false } }, Modifier.fillMaxSize())
-            // A tap plays or stops; holding shows the original until let go.
-            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+    var full by remember { mutableStateOf(false) }
+    fun play(on: Boolean) { playing = on; player.playWhenReady = on }
+
+    // One player, shown in one place at a time: small on the page, or over the whole screen.
+    val picture: @Composable (Modifier, () -> Unit) -> Unit = { modifier, tap ->
+        Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+            AndroidView(
+                { PlayerView(it).apply { this.player = player; useController = false } }, Modifier.fillMaxSize(),
+                onRelease = { it.player = null },
+            )
+            // Holding shows the original until let go.
+            Box(Modifier.fillMaxSize().pointerInput(full) {
                 detectTapGestures(
-                    onTap = { playing = !playing; player.playWhenReady = playing },
+                    onTap = { tap() },
                     onLongPress = { original = true },
                     onPress = { tryAwaitRelease(); original = false },
                 )
@@ -230,7 +232,24 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
             )
             if (failed) Text("This phone cannot play it", color = Color.White)
         }
-        Text("Hold the picture to see the original. Sound comes when the video is finished.", style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (full) {
+        val back = { play(false); full = false }
+        FullPage(back) {
+            Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Title(item.name, back)
+                picture(Modifier.weight(1f).fillMaxWidth()) { play(!playing) }
+                Text("Tap to pause. Hold the picture to see the original.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val ratio = if (item.height > 0) item.width.toFloat() / item.height else 16f / 9
+        val size = Modifier.fillMaxWidth().heightIn(max = 420.dp).aspectRatio(ratio.coerceIn(0.5f, 2.4f))
+        if (full) Box(size) else picture(size) { full = true; play(true) }
+        Text("Tap the picture to watch it full screen. Sound comes when the video is finished.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

@@ -92,7 +92,7 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 var threshold by remember { mutableFloatStateOf(settings.threshold / 1_000_000f) }
                 Heading("Only large ones: above ${threshold.roundToInt()} Mbit/s")
                 Slider(threshold, { threshold = it; settings.threshold = it.roundToInt() * 1_000_000 }, valueRange = 5f..40f)
-                Text("For 1080p at 60 frames per second. Other sizes are scaled to match.", style = MaterialTheme.typography.bodySmall)
+                Text(Rules.limitInWords((threshold.roundToInt()) * 1_000_000), style = MaterialTheme.typography.bodySmall)
             }
 
             Group("How they are compressed")

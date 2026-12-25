@@ -85,6 +85,16 @@ object Rules {
     fun bitrate(sizeBytes: Long, durationMs: Long): Long =
         if (durationMs > 0) sizeBytes * 8_000 / durationMs else 0
 
+    /**
+     * What a limit, which is given for 1080p at 60 frames per second, comes to at the usual sizes
+     * filmed at 30, in the words shown under the slider.
+     */
+    fun limitInWords(threshold: Int): String {
+        fun at(width: Int, height: Int) = String.format(java.util.Locale.US, "%.1f", scaled(threshold, width, height, 30f) / 1_000_000.0).removeSuffix(".0")
+        return "Adjusted to each video's size. At 30 frames per second this is 4K above ${at(3840, 2160)}, " +
+            "1080p above ${at(1920, 1080)} and 720p above ${at(1280, 720)} Mbit/s."
+    }
+
     fun isAboveThreshold(sizeBytes: Long, durationMs: Long, width: Int, height: Int, fps: Float, threshold: Int) =
         width > 0 && height > 0 && bitrate(sizeBytes, durationMs) > scaled(threshold, width, height, fps)
 

@@ -191,4 +191,9 @@ class RulesTest {
         org.junit.Assert.assertEquals(0L, Rules.minutesUntilNight(at(23, 45), at(0), at(7)))
         org.junit.Assert.assertEquals(600L, Rules.minutesUntilNight(at(13, 30), at(0), at(7)))
     }
+
+    @Test fun the_limit_is_said_for_each_size() {
+        val words = Rules.limitInWords(6_000_000)
+        assertTrue(words, "4K above 18" in words && "1080p above 4.5" in words && "720p above 2 Mbit/s" in words)
+    }
 }

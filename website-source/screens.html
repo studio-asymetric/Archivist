@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!-- The two app screens shown on the 3D phone. render.js turns them into website/screen-1.webp and screen-2.webp. The numbers are examples. -->
+<html lang="en"><meta charset="utf-8"><title>App screens for the website's phone</title>
+<link rel="stylesheet" href="../website/style.css">
+<style>
+body { background: #000; display: flex; gap: 20px; }
+.screen { position: relative; height: 100%; padding: 14px 16px; border-radius: 42px 42px 0 0; background: #F5F5F4; color: #1C1038; font-size: 14px; line-height: 1.4; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.status { display: flex; justify-content: space-between; align-items: center; padding: 0 10px; font-weight: 500; }
+.status svg { width: 16px; fill: currentColor; }
+.title { font: 500 23px var(--head); margin: 4px 2px 2px; }
+.card { flex: none; display: grid; gap: 3px; padding: 14px; border: 1px solid #DEDEDE; border-radius: 12px; background: #fff; }
+.card b { font-weight: 600; font-size: 15px; }
+.card small { color: #605F68; font-size: 13px; }
+.card strong { font: 500 34px/1.15 var(--head); }
+.working { padding: 0; overflow: hidden; gap: 0; }
+.working .field { width: 100%; height: 100px; background: linear-gradient(120deg, #EDE7FB, #A582F0); }
+.working div { display: grid; gap: 5px; padding: 12px 14px 15px; }
+.bar { height: 5px; border-radius: 9px; background: #EBE3FD; margin-top: 3px; }
+.bar i { display: block; width: 42%; height: 100%; border-radius: 9px; background: #6A2BE0; }
+.fill { padding: 12px; border-radius: 99px; background: #6A2BE0; color: #fff; text-align: center; font-weight: 500; }
+.dots { background: radial-gradient(#1C103822 .8px, transparent 1.2px) 0 0 / 8px 8px #fff; }
+.dock { position: absolute; inset: auto 14px 14px; display: flex; padding: 5px; border-radius: 99px; background: #ffffffe8; box-shadow: 0 6px 22px #1C103833; }
+.dock span { flex: 1; display: grid; place-items: center; height: 44px; border-radius: 99px; color: #605F68; }
+.dock .on { background: #EBE3FD; color: #6A2BE0; }
+.dock svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+.second .screen { gap: 9px; padding-top: 12px; }
+.second p { margin: 0 2px; }
+.second .card { padding: 12px; gap: 4px; }
+.beach { width: 100%; height: 118px; border-radius: 6px; margin-bottom: 4px; }
+.second .ask { margin-top: 8px; font-size: 14px; }
+.line { margin-top: 6px; padding: 8px; border: 1px solid #C8C8C8; border-radius: 99px; text-align: center; color: #605F68; font-weight: 500; }
+.halves { display: grid; grid-template-columns: 1fr 1fr; margin-top: 4px; border: 1px solid #C8C8C8; border-radius: 99px; overflow: hidden; text-align: center; font-weight: 500; background: #fff; color: #1C1038; }
+.halves span { padding: 8px 4px; }
+.halves .on { background: #EBE3FD; border-left: 1px solid #C8C8C8; }
+
+.screen { flex: none; width: 330px; height: 726px; border-radius: 0; padding: 15px 16px; }
+.screen::before { content: ""; position: absolute; left: 50%; top: 12px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: #000; }
+.title { margin-top: 12px; }
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5B8FD8"/><stop offset="1" stop-color="#F6CFA8"/></linearGradient>
+  <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#2F6F9E"/><stop offset="1" stop-color="#4FA3AE"/></linearGradient>
+  <g id="beach"><path fill="url(#sky)" d="M0 0h280v82H0z"/><circle cx="196" cy="60" r="15" fill="#FFF1D6"/>
+  <path fill="#6D7FA6" d="M0 82V62q30-20 58-8t60 28z"/><path fill="url(#sea)" d="M0 80h280v50H0z"/>
+  <path fill="#FFE9C9" opacity=".7" d="M178 84h36v2h-36zm6 7h26v2h-26zm-8 8h34v2h-34z"/>
+  <path fill="#F4F0E6" d="M0 118q60-14 130 0t150-6v14H0z"/><path fill="#E2BE8D" d="M0 124q60-14 130 0t150-6v32H0z"/><path fill="#C99F6C" d="M0 140q80-12 150-2t130-6v18H0z"/></g>
+</defs></svg>
+<div class="screen">
+        <div class="status"><span>02:14</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
+        <b class="title">Archivist</b>
+        <div class="card working">
+          <canvas class="field" data-colours="F7F5FC EDE7FB D2C1F7 A582F0 6A2BE0"></canvas>
+          <div><b>Compressing: 42 %, about 18 min left</b><small>beach.mp4</small><i class="bar"><i></i></i></div>
+        </div>
+        <div class="fill">Check 2 finished videos</div>
+        <div class="card"><b>Queue</b><span>5 tonight, from 00:00</span></div>
+        <div class="card dots"><b>Saved last night</b><strong>1.3 GB</strong></div>
+        <div class="dock">
+          <span class="on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-7h6v7"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 4h12M10 11.5l5 3-5 3Z"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12.5l2.8 2.8L16 9"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
+        </div>
+      </div>
+<div class="screen">
+        <div class="status"><span>07:32</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
+        <b class="title">Review</b>
+        <p>Nothing is replaced until you press the button below.</p>
+        <div class="card">
+          <svg class="beach" viewBox="0 0 280 150" preserveAspectRatio="xMidYMid slice"><use href="#beach"/></svg>
+          <b>beach.mp4</b><small>344 MB → 121 MB · 65 % smaller</small>
+          <div class="line">Compare the two</div>
+          <b class="ask">Which one do you want to keep?</b>
+          <div class="halves"><span>Original</span><span class="on">✓ Smaller one</span></div>
+        </div>
+        <div class="fill">Replace 1 original</div>
+        <div class="dock">
+          <span><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-7h6v7"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 4h12M10 11.5l5 3-5 3Z"/></svg></span>
+          <span class="on"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12.5l2.8 2.8L16 9"/></svg></span>
+          <span><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
+        </div>
+      </div>
+<script src="../website/field.js"></script>
+</html>

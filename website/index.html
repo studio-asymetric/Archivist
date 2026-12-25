@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Archivist for Android</title>
-<meta name="claude:search" content="One-page website for Archivist, an open source Android app that compresses phone videos overnight. It explains every feature of the app and what it can't do yet, carries a personal note from its maker, links to the download on GitHub and shows how to install it. Deep purple moving light with a phone showing the app.">
+<meta name="claude:search" content="One-page website for Archivist, an open source Android app that compresses phone videos overnight. It explains every feature of the app and what it can't do yet, carries a personal note from its maker, links to the download on GitHub and shows how to install it. Deep, dark purple moving light with a 3D phone showing the app.">
 <meta name="description" content="An Android app that makes your videos smaller overnight, while the phone charges. Nothing is replaced until you say yes.">
 <meta name="theme-color" content="#08041A">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/strichpunkt-sans-500.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -22,7 +22,7 @@
 </defs></svg>
 
 <section class="hero">
-  <canvas class="field" data-colours="000000 08041A 1D0E48 4520A0 9468F5" aria-hidden="true"></canvas>
+  <canvas class="field" data-colours="000000 04020C 0F0728 26115C 5230A8" aria-hidden="true"></canvas>
 
   <header class="wrap">
     <a class="brand" href="#top" id="top"><img src="icon.svg" alt="" width="36" height="36">Archivist</a>
@@ -37,48 +37,8 @@
       <p class="note">Free and open source. Early version for Android 11 or newer.</p>
     </div>
 
-    <!-- The app's own screens, drawn in HTML so they stay sharp. The numbers are examples. -->
-    <div class="phones">
-    <div class="phone" role="img" aria-label="Example of the Archivist home screen: one video is being compressed, two are ready to check and five are waiting for tonight.">
-      <div class="screen">
-        <div class="status"><span>02:14</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
-        <b class="title">Archivist</b>
-        <div class="card working">
-          <canvas class="field" data-colours="F7F5FC EDE7FB D2C1F7 A582F0 6A2BE0"></canvas>
-          <div><b>Compressing: 42 %, about 18 min left</b><small>beach.mp4</small><i class="bar"><i></i></i></div>
-        </div>
-        <div class="fill">Check 2 finished videos</div>
-        <div class="card"><b>Queue</b><span>5 tonight, from 00:00</span></div>
-        <div class="card dots"><b>Saved last night</b><strong>1.3 GB</strong></div>
-        <div class="dock">
-          <span class="on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-7h6v7"/></svg></span>
-          <span><svg viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 4h12M10 11.5l5 3-5 3Z"/></svg></span>
-          <span><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12.5l2.8 2.8L16 9"/></svg></span>
-          <span><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
-        </div>
-      </div>
-    </div>
-    <div class="phone second" role="img" aria-label="Example of the Review screen: a video went from 344 MB to 121 MB, and you choose which one to keep.">
-      <div class="screen">
-        <div class="status"><span>07:32</span><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
-        <b class="title">Review</b>
-        <p>Nothing is replaced until you press the button below.</p>
-        <div class="card">
-          <svg class="beach" viewBox="0 0 280 150" preserveAspectRatio="xMidYMid slice"><use href="#beach"/></svg>
-          <b>beach.mp4</b><small>344 MB → 121 MB · 65 % smaller</small>
-          <div class="line">Compare the two</div>
-          <b class="ask">Which one do you want to keep?</b>
-          <div class="halves"><span>Original</span><span class="on">✓ Smaller one</span></div>
-        </div>
-        <div class="fill">Replace 1 original</div>
-        <div class="dock">
-          <span><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 21v-7h6v7"/></svg></span>
-          <span><svg viewBox="0 0 24 24"><path d="M5 8h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM6 4h12M10 11.5l5 3-5 3Z"/></svg></span>
-          <span class="on"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12.5l2.8 2.8L16 9"/></svg></span>
-          <span><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></span>
-        </div>
-      </div>
-    </div>
+    <div class="stage">
+      <img src="phone.webp" width="1500" height="1800" alt="A phone running Archivist. One video is being compressed, two are ready to check and five are waiting for tonight.">
     </div>
   </div>
 </section>
@@ -224,6 +184,7 @@
   <p>Open source under GPL 3. <a href="https://github.com/studio-asymetric/Archivist">Source code on GitHub</a></p>
 </footer>
 
-<script src="field.js"></script>
+<script src="field.js?v=2"></script>
+<script type="module" src="hero.js"></script>
 </body>
 </html>

@@ -51,6 +51,8 @@ void main() {
   gl_FragColor = vec4(col, 1.);
 }`;
 
+  window.archivistField = fragment; // phone.js shows the same light on the 3D phone
+
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   const start = canvas => {

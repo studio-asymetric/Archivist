@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
@@ -210,8 +211,8 @@ private fun Home(go: (String) -> Unit) {
             }
         }
         val tonight = queue.count { !it.urgent && it.status != Status.PAUSED }
-        Link("Queue", if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
-        Appearing(older.takeIf { it > 0 }) { Link("Older videos", "$it could be compressed") { go("older") } }
+        Link(R.drawable.ic_queue, "Queue", if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
+        Appearing(older.takeIf { it > 0 }) { Link(R.drawable.ic_older, "Older videos", "$it could be compressed") { go("older") } }
 
         val kept = done.filter { it.backup != null }
         // Last night's result while it is news, otherwise everything so far.
@@ -266,11 +267,14 @@ private fun Home(go: (String) -> Unit) {
 
 /** A row that opens another page. */
 @Composable
-private fun Link(title: String, text: String, open: () -> Unit) {
+private fun Link(icon: Int, title: String, text: String, open: () -> Unit) {
     Panel(onClick = open) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, Modifier.padding(end = 16.dp), tint = MaterialTheme.colorScheme.primary)
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

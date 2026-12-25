@@ -184,7 +184,7 @@ half4 main(float2 at) {
 """
 
 /**
- * A glowing dot that wanders over the picture and uncovers where each block of it moved from,
+ * Glowing dots, one leading and a few smaller ones, that wander over the picture and uncover where each block of it moved from,
  * as the encoder finds out. [seed] gives every video its own path.
  */
 @Composable
@@ -202,12 +202,12 @@ private fun Movement(modifier: Modifier, seed: Float) {
         shader.setFloatUniform("size", size.width, size.height)
         shader.setFloatUniform("time", time + seed * 0.7f)
         shader.setFloatUniform("seed", seed)
-        shader.setFloatUniform("cell", (if (size.height < 100.dp.toPx()) 9.dp else 14.dp).toPx())
+        shader.setFloatUniform("cell", (if (size.height < 100.dp.toPx()) 8.dp else 12.dp).toPx())
         drawRect(brush)
     }
 }
 
-/** Only the arrows and the dot; everything else lets the background through. */
+/** Only the arrows and dots; everything else lets the background through. */
 private const val MOVEMENT = """
 uniform float2 size;
 uniform float time, seed, cell;
@@ -217,33 +217,38 @@ float seg(float2 p, float2 a, float2 b) {
     float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
     return length(pa - ba * h);
 }
-float2 path(float t, float2 grid) {
-    return grid * (0.5 + float2(0.38 * sin(t * 0.55 + seed), 0.30 * sin(t * 0.83 + seed * 2.0)));
+float2 path(float t, float own, float2 grid) {
+    return grid * (0.5 + float2(0.40 * sin(t * 0.55 + own), 0.32 * sin(t * 0.83 + own * 2.0)));
 }
 
 half4 main(float2 at) {
     float2 p = at / cell, grid = size / cell;
     float2 c = floor(p), f = fract(p);
-    float reach = max(2.6, min(grid.x, grid.y) * 0.34);
-    float lit = 0.0;
-    for (int i = 0; i < 16; i++) {
-        float k = float(i) / 16.0;
-        float d = length(c + 0.5 - path(time - float(i) * 0.14, grid));
-        lit = max(lit, (1.0 - smoothstep(reach * 0.25, reach * (1.0 - 0.5 * k), d)) * (1.0 - k));
+    float reach = max(2.4, min(grid.x, grid.y) * 0.28);
+    float lit = 0.0, shade = 0.0, ink = 0.0;
+    // One leading dot and smaller ones, each with its own way, pace and weaker effect.
+    for (int j = 0; j < 5; j++) {
+        float n = float(j);
+        float big = j == 0 ? 1.0 : 0.62 - 0.07 * n;
+        float own = seed + n * 2.39, t = time * (1.0 + 0.17 * n) + n * 3.1;
+        for (int i = 0; i < 9; i++) {
+            float k = float(i) / 9.0;
+            float d = length(c + 0.5 - path(t - float(i) * 0.22, own, grid));
+            lit = max(lit, (1.0 - smoothstep(0.0, reach * big * (1.0 - 0.5 * k), d)) * (1.0 - k) * (0.45 + 0.55 * big));
+        }
+        float near = length(p - path(t, own, grid));
+        float radius = 0.30 * big;
+        shade = max(shade, (1.0 - smoothstep(radius, radius * 3.2, near)) * 0.45 * big);
+        ink = max(ink, (1.0 - smoothstep(radius - 0.05, radius + 0.05, near)) * (0.55 + 0.45 * big));
     }
     float angle = sin(c.x * 0.23 + seed) + cos(c.y * 0.31 + seed * 1.7) + time * 0.15;
     float2 way = float2(cos(angle), sin(angle));
-    float2 from = 0.5 - way * 0.3 * lit, to = 0.5 + way * 0.3 * lit;
-    float seen = smoothstep(0.0, 0.35, lit);
-    float stroke = min(seg(f, from, to), length(f - to) - 0.05);
-    // White, on a soft shadow so it reads on the pale parts of the background too.
-    float shade = (1.0 - smoothstep(0.05, 0.22, stroke)) * seen * 0.55;
-    float ink = (1.0 - smoothstep(0.04, 0.09, stroke)) * seen;
-
-    float2 middle = path(time, grid);
-    float near = length(p - middle);
-    shade = max(shade, (1.0 - smoothstep(0.3, 1.3, near)) * 0.6);
-    ink = max(ink, 1.0 - smoothstep(0.34, 0.44, near));
+    float2 from = 0.5 - way * 0.32 * lit, to = 0.5 + way * 0.32 * lit;
+    float seen = smoothstep(0.0, 0.5, lit);
+    float stroke = min(seg(f, from, to), length(f - to) - 0.035);
+    // White, on a faint shadow so it reads on the pale parts of the background too.
+    shade = max(shade, (1.0 - smoothstep(0.03, 0.14, stroke)) * seen * 0.4);
+    ink = max(ink, (1.0 - smoothstep(0.02, 0.055, stroke)) * seen * 0.9);
 
     float3 purple = float3(0.22, 0.06, 0.55);
     float alpha = ink + shade * (1.0 - ink);

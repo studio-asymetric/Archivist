@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -51,8 +55,17 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = !setup && screen != "home") {
                     screen = Place.of(screen).screens[0].takeIf { it != screen } ?: "home"
                 }
-                Scaffold(bottomBar = { if (!setup) Dock(screen, go) }) { inner ->
-                    Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding().padding(horizontal = 16.dp)) {
+                // Pages further inside a place have their own way back, so header and dock make room.
+                val inside = Place.inside(screen)
+                val header = rememberHeaderScroll()
+                LaunchedEffect(screen) { header.show() }
+                Scaffold(bottomBar = {
+                    AnimatedVisibility(!setup && !inside, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, go) }
+                }) { inner ->
+                    Column(
+                        Modifier.padding(inner).consumeWindowInsets(inner).imePadding().padding(horizontal = 16.dp).nestedScroll(header),
+                    ) {
+                        if (!setup && !inside) Header(header)
                         if (setup) {
                             SettingsScreen(first = true) { setup = false; screen = "home" }
                         } else {
@@ -103,8 +116,7 @@ private fun Home(go: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Title("Archivist")
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Status()
         if (review.isNotEmpty()) {
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {

@@ -59,4 +59,20 @@ class RulesTest {
         assertEquals(4_000_000, Rules.sectionUs(10_000_000, 0.5f, probe, spec))
         assertEquals(2_000_000, Rules.sectionUs(10_000_000, 0.1f, probe, spec))
     }
+
+    @Test fun header_goes_at_once_and_returns_after_half_a_screen() {
+        val header = HeaderScroll(height = 100f, halfScreen = 500f)
+        fun scroll(y: Float) = header.onPreScroll(androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput)
+        scroll(-60f)
+        assertEquals(-60f, header.offset)
+        scroll(-300f)
+        assertEquals(-100f, header.offset)
+        scroll(400f)
+        assertEquals(-100f, header.offset)
+        scroll(-10f) // Changing direction starts the count again.
+        scroll(400f)
+        assertEquals(-100f, header.offset)
+        scroll(130f)
+        assertEquals(0f, header.offset)
+    }
 }

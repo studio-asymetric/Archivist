@@ -220,10 +220,14 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     }
 
     val grid = rememberLazyGridState()
-    var previewing by remember { mutableStateOf<Video?>(null) }
     var asking by remember { mutableStateOf(false) }
+    var previewing by remember { mutableStateOf<Video?>(null) }
     previewing?.let { video ->
-        Preview(video, video.uri in chosen, { chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri }) { previewing = null }
+        Preview(
+            video, video.uri in chosen,
+            select = { chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri },
+            compress = { previewing = null; chosen = setOf(video.uri); asking = true },
+        ) { previewing = null }
     }
     if (asking) {
         HowNow(selected.map { it.durationMs to it.width * it.height * 30f }, selected.any { it.hdr }, { asking = false }) { spec ->
@@ -232,18 +236,6 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     }
 
     Column {
-        Title("Videos")
-        Halves("All", "Worth compressing", worthwhileOnly) { worthwhileOnly = it; chosen = emptySet() }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { chosen = if (selected.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
-                Text(if (selected.isEmpty()) "Select all ${shown.size}" else "Clear selection")
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { filtering = true }) {
-                Icon(painterResource(R.drawable.ic_filter), null, Modifier.padding(end = 8.dp))
-                Text(if (folder == "" && minimum < 1) "Sort and filter" else "Filtered")
-            }
-        }
         if (filtering) {
             ModalBottomSheet(onDismissRequest = { filtering = false }) {
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -256,15 +248,31 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 }
             }
         }
-        if (all == null) {
-            Text("Looking…")
-        } else if (shown.isEmpty()) {
-            Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos found.")
-        }
         LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.weight(1f), grid,
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item("top", { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Title("Videos")
+                    Halves("All", "Worth compressing", worthwhileOnly) { worthwhileOnly = it; chosen = emptySet() }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { chosen = if (selected.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
+                            Text(if (selected.isEmpty()) "Select all ${shown.size}" else "Clear selection")
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { filtering = true }) {
+                            Icon(painterResource(R.drawable.ic_filter), null, Modifier.padding(end = 8.dp))
+                            Text(if (folder == "" && minimum < 1) "Sort and filter" else "Filtered")
+                        }
+                    }
+                    if (all == null) {
+                        Text("Looking…")
+                    } else if (shown.isEmpty()) {
+                        Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos found.")
+                    }
+                }
+            }
             // Months only make sense while the newest come first.
             val groups = if (sort == Sort.DATE) shown.groupBy { month(it.created) } else mapOf(null to shown)
             groups.forEach { (month, videos) ->

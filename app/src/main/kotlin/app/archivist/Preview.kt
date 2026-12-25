@@ -1,6 +1,6 @@
 package app.archivist
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,8 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -27,15 +26,17 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * Plays one video over the whole screen. Its name sits in a small panel at the bottom, which opens
- * to show the details. Tapping the picture pauses.
+ * Plays one video over the whole screen. Its name sits in a low panel at the bottom, which can be
+ * tapped or pulled up to show the details. Tapping the picture pauses.
  */
 @Composable
-fun Preview(video: Video, chosen: Boolean, select: () -> Unit, close: () -> Unit) {
+@OptIn(ExperimentalMaterial3Api::class)
+fun Preview(video: Video, chosen: Boolean, select: () -> Unit, compress: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -54,39 +55,74 @@ fun Preview(video: Video, chosen: Boolean, select: () -> Unit, close: () -> Unit
     DisposableEffect(player) { onDispose { player.release() } }
     LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
 
+    val sheet = rememberBottomSheetScaffoldState()
+    val scope = rememberCoroutineScope()
+    val open = sheet.bottomSheetState.targetValue == SheetValue.Expanded
+
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(
-                {
-                    PlayerView(it).apply {
-                        this.player = player
-                        useController = false
+        // Always dark, so nothing competes with the picture.
+        MaterialTheme(darkColorScheme(primary = Color(0xFFCDB5FF), onPrimary = Color(0xFF35008A), surface = Color(0xFF141414)), typography = MaterialTheme.typography) {
+            BottomSheetScaffold(
+                scaffoldState = sheet,
+                sheetPeekHeight = 140.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                sheetDragHandle = null,
+                sheetContainerColor = Color.Transparent,
+                sheetShadowElevation = 0.dp,
+                containerColor = Color.Black,
+                sheetContent = {
+                    Column {
+                        if (video.supported) {
+                            Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill(if (chosen) "Selected" else "Select", chosen, select)
+                                Pill("Compress now", false, compress)
+                            }
+                        }
+                        Details(video, player, open) {
+                            scope.launch { if (open) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }
+                        }
                     }
                 },
-                Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (playing) "Pause" else "Play") {
-                    player.playWhenReady = !player.playWhenReady
-                },
-            )
-            if (failed) {
-                Text("This phone cannot play the video", Modifier.align(Alignment.Center), Color.White)
-            } else if (!playing) {
-                Icon(
-                    painterResource(R.drawable.ic_play), null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(16.dp).size(48.dp),
-                )
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    AndroidView(
+                        {
+                            PlayerView(it).apply {
+                                this.player = player
+                                useController = false
+                            }
+                        },
+                        Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (playing) "Pause" else "Play") {
+                            player.playWhenReady = !player.playWhenReady
+                        },
+                    )
+                    if (failed) {
+                        Text("This phone cannot play the video", Modifier.align(Alignment.Center), Color.White)
+                    } else if (!playing) {
+                        Icon(
+                            painterResource(R.drawable.ic_play), null, tint = Color.White,
+                            modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(16.dp).size(48.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = close,
+                        modifier = Modifier.statusBarsPadding().padding(12.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                    ) { Icon(painterResource(R.drawable.ic_back), "Back", tint = Color.White) }
+                }
             }
-            IconButton(
-                onClick = close,
-                modifier = Modifier.statusBarsPadding().padding(12.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape),
-            ) { Icon(painterResource(R.drawable.ic_back), "Back", tint = Color.White) }
-            Details(video, player, chosen, select, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
 
+/** A round button that floats above the panel. */
 @Composable
-private fun Details(video: Video, player: ExoPlayer, chosen: Boolean, select: () -> Unit, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
+private fun Pill(text: String, on: Boolean, press: () -> Unit) = Surface(
+    onClick = press, shape = CircleShape,
+    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+) { Text(text, Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = MaterialTheme.typography.labelLarge) }
+
+/** The panel: name and a short summary, and everything else once it is pulled up. */
+@Composable
+private fun Details(video: Video, player: ExoPlayer, open: Boolean, toggle: () -> Unit) {
     var position by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(player) {
@@ -95,38 +131,32 @@ private fun Details(video: Video, player: ExoPlayer, chosen: Boolean, select: ()
             delay(100)
         }
     }
-    Surface(
-        modifier.navigationBarsPadding().padding(16.dp).widthIn(max = 480.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-    ) {
+    // Its upper edge would peek out below the closed panel.
+    val shown by animateFloatAsState(if (open) 1f else 0f, label = "details")
+    val length = "${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60)
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = MaterialTheme.colorScheme.surface) {
         Column {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .clickable(onClickLabel = if (open) "Hide details" else "Show details") { open = !open }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide details" else "Show details", onClick = toggle)
+                    .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 12.dp),
             ) {
-                Text(video.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(painterResource(R.drawable.ic_up), null, Modifier.rotate(if (open) 180f else 0f))
+                Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+                Text(video.name, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${size(video.size)} · $length", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            AnimatedVisibility(open) {
-                Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Slider(
-                        position, { dragging = true; position = it },
-                        onValueChangeFinished = { player.seekTo((position * player.duration.coerceAtLeast(0)).toLong()); dragging = false },
-                    )
-                    Fact("Size", size(video.size))
-                    Fact("Bitrate", "${video.bitrate / 1_000_000} Mbit/s")
-                    Fact("Picture", "${video.width} × ${video.height}" + if (video.hdr) ", HDR" else "")
-                    Fact("Length", "${video.durationMs / 60_000}:%02d".format(video.durationMs / 1000 % 60))
-                    Fact("Date", DateFormat.getDateInstance().format(Date(video.created * 1000)))
-                    Fact("Folder", video.folder.trimEnd('/'))
-                    if (video.supported) {
-                        Button(onClick = select, modifier = Modifier.fillMaxWidth()) { Text(if (chosen) "Remove from selection" else "Select") }
-                    } else {
-                        Text("This format is not supported.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+            Column(
+                Modifier.alpha(shown).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Slider(
+                    position, { dragging = true; position = it },
+                    onValueChangeFinished = { player.seekTo((position * player.duration.coerceAtLeast(0)).toLong()); dragging = false },
+                )
+                Fact("Bitrate", "${video.bitrate / 1_000_000} Mbit/s")
+                Fact("Picture", "${video.width} × ${video.height}" + if (video.hdr) ", HDR" else "")
+                Fact("Date", DateFormat.getDateInstance().format(Date(video.created * 1000)))
+                Fact("Folder", video.folder.trimEnd('/'))
+                if (!video.supported) Text("This format is not supported.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

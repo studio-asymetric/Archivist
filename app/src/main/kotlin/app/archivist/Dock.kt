@@ -14,11 +14,14 @@ enum class Place(val label: String, val icon: Int, vararg val screens: String) {
     SETTINGS("Settings", R.drawable.ic_settings, "settings");
 
     companion object {
+        /** Pages opened from another page, without header and dock. */
+        fun inside(screen: String) = screen == "queue" || screen == "tonight"
+
         fun of(screen: String) = entries.firstOrNull { screen in it.screens } ?: HOME
     }
 }
 
-/** Always visible, and always shows which place you are in, also on a page further inside it. */
+/** Shows which place you are in. */
 @Composable
 fun Dock(screen: String, go: (String) -> Unit) {
     val waiting = items(Status.REVIEW, Status.REPLACING).size

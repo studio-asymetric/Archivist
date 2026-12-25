@@ -2,7 +2,6 @@ package app.archivist
 
 import android.net.Uri
 import android.view.LayoutInflater
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -21,6 +20,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -41,8 +42,12 @@ fun Review() {
     val write = rememberWriteRequest()
 
     comparing?.let {
-        Compare(it) { comparing = null }
-        return
+        // Over everything, so header and dock are out of the way.
+        Dialog({ comparing = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Surface(Modifier.fillMaxSize()) {
+                Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) { Compare(it) { comparing = null } }
+            }
+        }
     }
     Column {
         if (review.isEmpty() && interrupted.isEmpty()) Text("Nothing to check.")
@@ -124,7 +129,6 @@ private fun Compare(item: Item, close: () -> Unit) {
             if (abs(players[1].currentPosition - players[0].currentPosition) > 80) players[1].seekTo(players[0].currentPosition)
         }
     }
-    BackHandler(onBack = close)
     var original by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var moved by remember { mutableStateOf(Offset.Zero) }

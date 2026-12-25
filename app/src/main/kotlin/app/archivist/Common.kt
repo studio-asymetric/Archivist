@@ -59,8 +59,8 @@ fun Heading(text: String) =
 
 fun duration(seconds: Long): String = when {
     seconds < 60 -> "under a minute"
-    seconds < 3600 -> "${seconds / 60} min"
-    else -> "${seconds / 3600} h ${seconds / 60 % 60} min"
+    seconds < 3600 -> "about ${seconds / 60} min"
+    else -> "about ${seconds / 3600} h ${seconds / 60 % 60} min"
 }
 
 /** A row of choices where one is picked. */

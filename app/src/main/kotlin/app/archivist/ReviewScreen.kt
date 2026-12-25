@@ -1,5 +1,9 @@
 package app.archivist
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import android.net.Uri
 import android.view.LayoutInflater
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,6 +48,15 @@ fun Review() {
     comparing?.let {
         // Over everything, so header and dock are out of the way.
         Dialog({ comparing = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            // The window starts with white status icons; on a light page they need to be dark.
+            val window = (LocalView.current.parent as DialogWindowProvider).window
+            val light = !isSystemInDarkTheme()
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
             Surface(Modifier.fillMaxSize()) {
                 Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) { Compare(it) { comparing = null } }
             }

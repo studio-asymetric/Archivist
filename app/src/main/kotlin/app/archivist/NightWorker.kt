@@ -30,7 +30,7 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
         if (done - from < 0.03f) null else ((now - since) * (1 - done) / (done - from)).toLong() / 1000
 
     fun describe(now: Long): String =
-        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", about ${duration(it)} left" } ?: "")
+        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
 }
 
 /**

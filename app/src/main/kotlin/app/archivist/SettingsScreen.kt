@@ -123,7 +123,7 @@ private fun EffortChoice(settings: Settings, changed: (() -> Unit) -> Unit) {
         val pick = { changed { settings.effort = effort } }
         val smaller = ((1 - Tuning.sizeAgainstFast(effort)) * 100).roundToInt()
         // Ten minutes of 1080p at 30 frames per second.
-        val time = Benchmark.seconds(context, effort, 18_000)?.let { "10 minutes of Full HD take about ${duration(it)}" }
+        val time = Benchmark.seconds(context, effort, 18_000)?.let { "10 minutes of Full HD take ${duration(it)}" }
         val size = if (effort == RECOMMENDED_EFFORT) null else "Usually about $smaller % smaller than Fast"
         Choice(
             effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (recommended)" else "",

@@ -254,17 +254,17 @@ private fun History(title: @Composable () -> Unit) {
                     Status.REJECTED -> "You kept the original"
                     else -> item.note ?: "Skipped"
                 }
-                ListItem(
-                    headlineContent = { Text(item.name) },
-                    supportingContent = { Text(text) },
-                    trailingContent = {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(item.name)
+                        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                         if (item.status == Status.DONE && item.backup != null) {
                             TextButton(onClick = {
                                 write(listOf(item)) { fileWork.launch { runCatching { Replacer.restore(context, item) } } }
                             }) { Text("Restore") }
                         }
-                    },
-                )
+                }
             }
         }
 }

@@ -212,9 +212,9 @@ fun WorkingDots(modifier: Modifier = Modifier) {
  * fainter and without them for those that follow right after. Videos waiting for the night have none.
  */
 @Composable
-fun Working(modifier: Modifier = Modifier, now: Boolean = true) = Box(modifier, contentAlignment = Alignment.Center) {
+fun Working(modifier: Modifier = Modifier, now: Boolean = true, dots: Boolean = now) = Box(modifier, contentAlignment = Alignment.Center) {
     WorkingField(Modifier.matchParentSize().alpha(if (now) 0.85f else 0.6f))
-    if (now) WorkingDots()
+    if (dots) WorkingDots()
 }
 
 /** What the page looks like, so the dock can show it blurred behind itself, like frosted glass. */

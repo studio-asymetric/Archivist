@@ -1,5 +1,16 @@
 package app.archivist
 
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.os.BatteryManager
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -105,25 +116,17 @@ fun Queue(back: () -> Unit) {
                 val active = running?.takeIf { it.id == item.id }
                 val state = when {
                     item.status == Status.PAUSED -> "Paused"
-                    active != null -> "Compressing, ${active.describe(now)}"
+                    active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
                     item.urgent -> if (running != null) "Up next" else "Starting…"
                     else -> "Tonight, once charging and left alone"
                 }
-                ListItem(
-                    leadingContent = {
-                        Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium)) {
-                            Thumbnail(item.uri, Modifier.matchParentSize())
-                            if (active != null) Working(Modifier.matchParentSize()) else if (item.onTheWay() != null) Working(Modifier.matchParentSize(), now = false)
-                        }
-                    },
-                    headlineContent = { Text(item.name) },
-                    supportingContent = {
-                        Column {
-                            Text("$state · ${size(item.size)}")
-                            active?.let { LinearProgressIndicator(progress = { it.done }, modifier = Modifier.fillMaxWidth()) }
-                        }
-                    },
-                    trailingContent = {
+                // A row of its own: a ListItem would add a second side margin.
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QueuePicture(item, active?.done)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                         val paused = item.status == Status.PAUSED
                         More(
                             listOfNotNull(
@@ -139,8 +142,7 @@ fun Queue(back: () -> Unit) {
                                 "Remove" to { store.save(item.copy(status = Status.SKIPPED, note = "You removed it")) },
                             ),
                         )
-                    },
-                )
+                }
             }
         }
         if (tonight.isNotEmpty()) {
@@ -162,6 +164,58 @@ fun Queue(back: () -> Unit) {
                     Toast.makeText(context, "Will start once charging and idle", Toast.LENGTH_LONG).show()
                 }) { Text("Compress tonight") }
                 TextButton(onClick = { Scheduler.stopNight(context); Notifications.cancelEvening(context) }) { Text("Not tonight") }
+            }
+        }
+    }
+}
+
+/**
+ * The picture of a queued video. While it is compressed, the progress runs round it, from the
+ * middle of the top edge, and the percentage stands on the picture.
+ */
+@Composable
+private fun QueuePicture(item: Item, done: Float?) {
+    val track = MaterialTheme.colorScheme.outlineVariant
+    val colour = MaterialTheme.colorScheme.primary
+    val corner = 10.dp
+    val gap = 5.dp
+    Box(
+        Modifier.size(68.dp).drawWithCache {
+            val line = 3.dp.toPx()
+            val edge = line / 2
+            // The same centre for both curves, so the ring runs parallel to the picture's corners.
+            val r = (corner + gap).toPx() - edge
+            val (left, top, right, bottom) = listOf(edge, edge, size.width - edge, size.height - edge)
+            val ring = Path().apply {
+                moveTo(size.width / 2, top)
+                lineTo(right - r, top)
+                arcTo(Rect(right - 2 * r, top, right, top + 2 * r), -90f, 90f, false)
+                lineTo(right, bottom - r)
+                arcTo(Rect(right - 2 * r, bottom - 2 * r, right, bottom), 0f, 90f, false)
+                lineTo(left + r, bottom)
+                arcTo(Rect(left, bottom - 2 * r, left + 2 * r, bottom), 90f, 90f, false)
+                lineTo(left, top + r)
+                arcTo(Rect(left, top, left + 2 * r, top + 2 * r), 180f, 90f, false)
+                close()
+            }
+            val measure = PathMeasure().apply { setPath(ring, false) }
+            val part = Path().also { measure.getSegment(0f, measure.length * (done ?: 0f), it, true) }
+            onDrawBehind {
+                if (done != null) {
+                    drawPath(ring, track, style = Stroke(line))
+                    drawPath(part, colour, style = Stroke(line, cap = StrokeCap.Round))
+                }
+            }
+        }.semantics { if (done != null) progressBarRangeInfo = ProgressBarRangeInfo(done, 0f..1f) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxSize().padding(if (done != null) gap else 0.dp).clip(RoundedCornerShape(corner)), Alignment.Center) {
+            Thumbnail(item.uri, Modifier.matchParentSize())
+            if (done != null) {
+                Working(Modifier.matchParentSize(), dots = false)
+                Text("${(done * 100).toInt()} %", color = Color.White, style = MaterialTheme.typography.titleSmall.copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f)))
+            } else if (item.onTheWay() != null) {
+                Working(Modifier.matchParentSize(), now = false)
             }
         }
     }

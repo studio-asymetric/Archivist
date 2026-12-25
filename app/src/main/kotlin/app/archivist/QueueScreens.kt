@@ -396,12 +396,20 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                 }
                 groups.forEach { (month, videos) ->
                     if (month != null) item(month, { GridItemSpan(maxLineSpan) }, "month") {
-                        Row(Modifier.padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                            Text(month, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "${if (videos.size == 1) "1 video" else "${videos.size} videos"} · ${size(videos.sumOf { it.size })}",
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        val uris = videos.map { it.uri }.toSet()
+                        val whole = chosen.containsAll(uris)
+                        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(month, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${if (videos.size == 1) "1 video" else "${videos.size} videos"} · ${size(videos.sumOf { it.size })}",
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                chosen = if (whole) chosen - uris else chosen + uris
+                            }) { Text(if (whole) "Unselect month" else "Select month") }
                         }
                     }
                     items(videos, { it.uri.toString() }, contentType = { "video" }) { video ->

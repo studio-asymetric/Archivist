@@ -22,6 +22,20 @@ object Rules {
 
     fun expectedSize(durationMs: Long, videoBitrate: Int): Long = (videoBitrate + 192_000L) * durationMs / 8_000
 
+    /** A watched folder includes the folders inside it. All paths end with a slash. */
+    fun isWatched(folder: String, watched: Set<String>) = watched.any { folder.startsWith(it) }
+
+    /** Adding a folder makes the ones inside it unnecessary. */
+    fun addFolder(watched: Set<String>, folder: String) = watched.filterNot { it.startsWith(folder) }.toSet() + folder
+
+    /** The next level below [here], out of all folders with videos. The top is "". */
+    fun subfolders(all: List<String>, here: String): List<String> = all
+        .filter { it.startsWith(here) && it.length > here.length && it != "/" }
+        .map { here + it.removePrefix(here).substringBefore('/') + "/" }
+        .distinct().sortedBy { it.lowercase() }
+
+    fun parentFolder(folder: String): String = folder.trimEnd('/').substringBeforeLast('/', "").let { if (it == "") "" else "$it/" }
+
     /** A result is only offered if it saves at least 20 %. */
     fun savesEnough(original: Long, output: Long) = output > 0 && output <= original * 8 / 10
 

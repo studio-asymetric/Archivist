@@ -1,5 +1,11 @@
 package app.archivist
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
@@ -61,6 +67,25 @@ fun duration(seconds: Long): String = when {
     seconds < 60 -> "under a minute"
     seconds < 3600 -> "about ${seconds / 60} min"
     else -> "about ${seconds / 3600} h ${seconds / 60 % 60} min"
+}
+
+/** A page over everything, so header and dock are out of the way. */
+@Composable
+fun FullPage(back: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(back, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // The window starts with white status icons; on a light page they need to be dark.
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        val light = !isSystemInDarkTheme()
+        SideEffect {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
+        Surface(Modifier.fillMaxSize()) {
+            Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) { content() }
+        }
+    }
 }
 
 /** A row of choices where one is picked. */

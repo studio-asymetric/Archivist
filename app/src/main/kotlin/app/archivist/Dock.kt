@@ -1,10 +1,24 @@
 package app.archivist
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
 /** The places in the dock. [screens] are the pages that belong to a place, the first is its main page. */
 enum class Place(val label: String, val icon: Int, vararg val screens: String) {
@@ -21,27 +35,45 @@ enum class Place(val label: String, val icon: Int, vararg val screens: String) {
     }
 }
 
-/** Shows which place you are in. */
+/** Room that a page leaves free at its end, so nothing stays hidden behind the dock. */
+val LocalDockSpace = compositionLocalOf { 0.dp }
+val DOCK_SPACE = 88.dp
+
+/**
+ * A pill that floats over the page and shows which place you are in. Only icons: the names are
+ * read out by screen readers.
+ */
 @Composable
 fun Dock(screen: String, go: (String) -> Unit) {
     val waiting = items(Status.REVIEW, Status.REPLACING).size
-    NavigationBar {
-        Place.entries.forEach { place ->
-            NavigationBarItem(
-                selected = Place.of(screen) == place,
-                onClick = { go(place.screens[0]) },
-                icon = {
+    val colours = MaterialTheme.colorScheme
+    Surface(
+        Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp).widthIn(max = 384.dp).fillMaxWidth().height(64.dp),
+        shape = CircleShape,
+        color = colours.surfaceContainerLowest,
+        border = BorderStroke(1.dp, colours.outlineVariant.copy(alpha = 0.6f)),
+        shadowElevation = 10.dp,
+    ) {
+        Row(Modifier.padding(6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Place.entries.forEach { place ->
+                val here = Place.of(screen) == place
+                val touch = remember { MutableInteractionSource() }
+                val pressed by touch.collectIsPressedAsState()
+                val scale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
+                val spot by animateColorAsState(if (here) colours.primary.copy(alpha = 0.12f) else Color.Transparent, label = "spot")
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().scale(scale).background(spot, CircleShape)
+                        .selectable(here, touch, null, role = Role.Tab) { go(place.screens[0]) },
+                    contentAlignment = Alignment.Center,
+                ) {
                     BadgedBox(badge = { if (place == Place.REVIEW && waiting > 0) Badge { Text("$waiting") } }) {
-                        Icon(painterResource(place.icon), null)
+                        Icon(
+                            painterResource(place.icon), place.label, Modifier.size(26.dp),
+                            tint = if (here) colours.primary else colours.onSurfaceVariant,
+                        )
                     }
-                },
-                label = { Text(place.label) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
+                }
+            }
         }
     }
 }

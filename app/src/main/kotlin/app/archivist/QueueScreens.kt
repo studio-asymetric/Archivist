@@ -188,12 +188,13 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
 
     LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { Media.library(context) } }
     val known = remember(version) { store.get(*Status.entries.toTypedArray()).associateBy { it.uri } }
+    val watched = remember { settings.folders }
     val shown = all.orEmpty()
         .filter { folder == "" || it.folder == folder }
         .filter { it.bitrate >= minimum * 1_000_000 }
         .filter {
             !worthwhileOnly || (
-                it.folder in settings.folders && it.uri !in known &&
+                Rules.isWatched(it.folder, watched) && it.uri !in known &&
                     Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, settings.threshold)
                 )
         }
@@ -250,6 +251,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         }
         LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.weight(1f), grid,
+            contentPadding = PaddingValues(bottom = if (selected.isEmpty()) LocalDockSpace.current else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item("top", { GridItemSpan(maxLineSpan) }) {
@@ -296,7 +298,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
             if (toCheck.size > 5 && !checkAll) {
                 TextButton(onClick = { checkAll = true }) { Text("Check what ${toCheck.size} videos would save") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(bottom = LocalDockSpace.current), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { asking = true }) { Text("Compress now (${selected.size})") }
                 OutlinedButton(onClick = { add(false) }) { Text("Tonight") }
             }

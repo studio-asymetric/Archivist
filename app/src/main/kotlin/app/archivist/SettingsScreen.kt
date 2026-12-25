@@ -18,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
@@ -45,7 +47,9 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         readable = Media.canRead(context)
     }
-    val available = remember(readable) { if (readable) Media.folders(context) else emptyList() }
+    val all by produceState<List<Video>?>(null, readable) {
+        value = if (readable) withContext(Dispatchers.IO) { Media.library(context) } else emptyList()
+    }
     var advanced by remember { mutableStateOf(false) }
 
     fun time(t: LocalTime, set: (LocalTime) -> Unit) {
@@ -58,22 +62,13 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
     }
 
     key(version) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Title(if (first) "Set up Archivist" else "Settings")
             if (first) Text("Videos are compressed on this phone while it charges. Nothing is replaced until you say so.")
             if (!readable || !Media.canReadLocation(context)) {
                 Button(onClick = { ask.launch(Media.permissions()) }) { Text("Allow access to videos") }
             }
-            Heading("Folders to watch")
-            if (readable && available.isEmpty()) Text("No videos found on this phone yet.")
-            available.forEach { folder ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(folder in settings.folders, { on ->
-                        changed { settings.folders = if (on) settings.folders + folder else settings.folders - folder }
-                    })
-                    Text(folder.trimEnd('/'))
-                }
-            }
+            WatchedFolders(all, settings.folders) { changed { settings.folders = it } }
             if (settings.softwareAtNight) EffortChoice(settings) { changed(it) }
             HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
             Heading("Your night")

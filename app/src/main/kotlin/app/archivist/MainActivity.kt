@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -59,29 +60,36 @@ class MainActivity : ComponentActivity() {
                 val inside = Place.inside(screen)
                 val header = rememberHeaderScroll()
                 LaunchedEffect(screen) { header.show() }
-                Scaffold(bottomBar = {
-                    AnimatedVisibility(!setup && !inside, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, go) }
-                }) { inner ->
-                    Column(
-                        Modifier.padding(inner).consumeWindowInsets(inner).imePadding().padding(horizontal = 16.dp).nestedScroll(header),
-                    ) {
-                        if (!setup && !inside) Header(header)
-                        if (setup) {
-                            SettingsScreen(first = true) { setup = false; screen = "home" }
-                        } else {
-                            when (screen) {
-                                "settings" -> SettingsScreen(first = false) {}
-                                "queue", "tonight" -> Queue { screen = "home" }
-                                "library", "older" -> key(screen) { Library(screen == "older") { screen = "queue" } }
-                                "review", "history" -> Column {
-                                    Title("Review")
-                                    Halves("To check", "History", screen == "history") { screen = if (it) "history" else "review" }
-                                    Spacer(Modifier.height(8.dp))
-                                    if (screen == "history") History() else Review()
+                val dock = !setup && !inside
+                val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                Surface(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom else 0.dp) {
+                        Column(
+                            Modifier.statusBarsPadding().padding(bottom = if (dock) 0.dp else bottom).imePadding()
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                                .padding(horizontal = 16.dp).nestedScroll(header),
+                        ) {
+                            if (dock) Header(header)
+                            if (setup) {
+                                SettingsScreen(first = true) { setup = false; screen = "home" }
+                            } else {
+                                when (screen) {
+                                    "settings" -> SettingsScreen(first = false) {}
+                                    "queue", "tonight" -> Queue { screen = "home" }
+                                    "library", "older" -> key(screen) { Library(screen == "older") { screen = "queue" } }
+                                    "review", "history" -> Column {
+                                        Title("Review")
+                                        Halves("To check", "History", screen == "history") { screen = if (it) "history" else "review" }
+                                        Spacer(Modifier.height(8.dp))
+                                        if (screen == "history") History() else Review()
+                                    }
+                                    else -> Home(go)
                                 }
-                                else -> Home(go)
                             }
                         }
+                    }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, go) }
                     }
                 }
             }
@@ -109,14 +117,15 @@ private fun Home(go: (String) -> Unit) {
             Media.scan(context)
             val settings = Settings(context)
             val store = Store.get(context)
+            val watched = settings.folders
             Media.library(context).count {
-                it.folder in settings.folders && it.supported && store.byUri(it.uri) == null &&
+                Rules.isWatched(it.folder, watched) && it.supported && store.byUri(it.uri) == null &&
                     Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, settings.threshold)
             }
         }
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Status()
         if (review.isNotEmpty()) {
             Button(onClick = { go("review") }, modifier = Modifier.fillMaxWidth()) {
@@ -215,7 +224,7 @@ private fun History() {
     val write = rememberWriteRequest()
     Column {
         if (all.isEmpty()) Text("Nothing here yet.")
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = LocalDockSpace.current)) {
             items(all, key = { it.id }) { item ->
                 val text = when (item.status) {
                     Status.DONE -> "Replaced, ${size(item.size)} → ${size(item.outputSize)}"

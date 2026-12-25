@@ -75,4 +75,16 @@ class RulesTest {
         scroll(130f)
         assertEquals(0f, header.offset)
     }
+
+    @Test fun folders_include_what_is_inside_them() {
+        val all = listOf("DCIM/Camera/", "DCIM/Trips/Rome/", "DCIM/Trips/", "Movies/", "/")
+        assertEquals(listOf("DCIM/", "Movies/"), Rules.subfolders(all, ""))
+        assertEquals(listOf("DCIM/Camera/", "DCIM/Trips/"), Rules.subfolders(all, "DCIM/"))
+        assertEquals(listOf("DCIM/Trips/Rome/"), Rules.subfolders(all, "DCIM/Trips/"))
+        assertEquals("DCIM/", Rules.parentFolder("DCIM/Trips/"))
+        assertEquals("", Rules.parentFolder("DCIM/"))
+        assertEquals(true, Rules.isWatched("DCIM/Trips/Rome/", setOf("DCIM/Trips/")))
+        assertEquals(false, Rules.isWatched("DCIM/Trips 2/", setOf("DCIM/Trips/")))
+        assertEquals(setOf("Movies/", "DCIM/"), Rules.addFolder(setOf("Movies/", "DCIM/Camera/"), "DCIM/"))
+    }
 }

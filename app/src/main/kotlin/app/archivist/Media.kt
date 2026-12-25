@@ -49,15 +49,6 @@ object Media {
     fun original(context: Context, uri: Uri): Uri =
         if (canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
 
-    fun folders(context: Context): List<String> {
-        val found = sortedSetOf<String>()
-        context.contentResolver.query(
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null,
-        )?.use { c -> while (c.moveToNext()) c.getString(0)?.let(found::add) }
-        return found.filter { it != ORIGINALS_FOLDER }
-    }
-
     /** Looks for new videos above the threshold and adds them to the plan. */
     fun scan(context: Context, since: Long = Settings(context).since) {
         val settings = Settings(context)
@@ -71,15 +62,17 @@ object Media {
             MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.VOLUME_NAME,
         )
-        val marks = settings.folders.joinToString(",") { "?" }
+        val watched = settings.folders
         // MP4 and MOV only: writing an MP4 into an .mkv or .webm name would confuse other apps.
         context.contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns,
-            "${MediaStore.MediaColumns.RELATIVE_PATH} IN ($marks) AND ${MediaStore.MediaColumns.DATE_ADDED} >= ? " +
+            "${MediaStore.MediaColumns.DATE_ADDED} >= ? " +
                 "AND ${MediaStore.MediaColumns.MIME_TYPE} IN ('video/mp4','video/quicktime')",
-            (settings.folders + since.toString()).toTypedArray(), null,
+            arrayOf(since.toString()), null,
         )?.use { c ->
             while (c.moveToNext()) {
+                val folder = c.getString(2).orEmpty()
+                if (folder == ORIGINALS_FOLDER || !Rules.isWatched(folder, watched)) continue
                 val uri = ContentUris.withAppendedId(MediaStore.Video.Media.getContentUri(c.getString(8)), c.getLong(0))
                 val size = c.getLong(3)
                 val duration = c.getLong(4)

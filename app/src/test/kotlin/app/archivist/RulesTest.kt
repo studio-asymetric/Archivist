@@ -182,4 +182,13 @@ class RulesTest {
         org.junit.Assert.assertFalse(Rules.looksDifferent(a, IntArray(a.size) { 126 }, 32))
         org.junit.Assert.assertTrue(Rules.looksDifferent(a, IntArray(a.size) { if (it / 32 < 8 && it % 32 < 8) 0 else 120 }, 32))
     }
+
+    @Test fun the_night_waits_for_the_plug_in_hour() {
+        fun at(h: Int, m: Int = 0) = java.time.LocalTime.of(h, m)
+        org.junit.Assert.assertEquals(510L, Rules.minutesUntilNight(at(14), at(23), at(7)))
+        org.junit.Assert.assertEquals(0L, Rules.minutesUntilNight(at(22, 30), at(23), at(7)))
+        org.junit.Assert.assertEquals(0L, Rules.minutesUntilNight(at(3), at(23), at(7)))
+        org.junit.Assert.assertEquals(0L, Rules.minutesUntilNight(at(23, 45), at(0), at(7)))
+        org.junit.Assert.assertEquals(600L, Rules.minutesUntilNight(at(13, 30), at(0), at(7)))
+    }
 }

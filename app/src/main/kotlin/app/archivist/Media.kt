@@ -115,6 +115,8 @@ object Media {
                 val width = c.getInt(5)
                 val height = c.getInt(6)
                 if (store.byUri(uri) != null) continue
+                // One made by Archivist before a new install is left as it is.
+                if (Marker.has(context, original(context, uri))) continue
                 // Cheap check first: below the 30 fps threshold nothing qualifies, so do not open the file.
                 if (!Rules.isAboveThreshold(size, duration, width, height, 15f, settings.threshold)) continue
                 val fps = runCatching { probe(context, original(context, uri)).fps }.getOrDefault(30f)

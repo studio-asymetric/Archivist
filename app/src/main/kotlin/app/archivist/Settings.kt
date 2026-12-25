@@ -73,6 +73,11 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putInt("theme", v).apply()
 
     /** When the last night's work finished its latest video. 0 if never. */
+    /** When the user was last told that results wait to be checked. */
+    var remindedAt: Long
+        get() = prefs.getLong("remindedAt", 0)
+        set(v) = prefs.edit().putLong("remindedAt", v).apply()
+
     val nightAt: Long get() = prefs.getLong("nightAt", 0)
 
     /** How much smaller that night's videos came out, together. */

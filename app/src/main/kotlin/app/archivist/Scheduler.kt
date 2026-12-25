@@ -1,5 +1,6 @@
 package app.archivist
 
+import java.util.concurrent.TimeUnit
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -22,6 +23,7 @@ object Scheduler {
     const val PAUSE = "app.archivist.PAUSE"
     const val RESUME = "app.archivist.RESUME"
     const val FINISH = "app.archivist.FINISH"
+    const val RESUME_TONIGHT = "app.archivist.RESUME_TONIGHT"
     const val DECLINE = "app.archivist.DECLINE"
     const val CHECK = "app.archivist.CHECK"
     private const val NIGHT_WORK = "night"
@@ -79,9 +81,12 @@ object Scheduler {
             .setRequiresDeviceIdle(true)
             .setRequiresStorageNotLow(true)
             .build()
+        // "Tonight" means tonight: a phone on a charger in the afternoon does not start it.
+        val settings = Settings(context)
+        val wait = Rules.minutesUntilNight(java.time.LocalTime.now(), settings.plugInTime, settings.wakeTime)
         WorkManager.getInstance(context).enqueueUniqueWork(
             NIGHT_WORK, policy,
-            OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).build(),
+            OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).setInitialDelay(wait, TimeUnit.MINUTES).build(),
         )
     }
 
@@ -149,6 +154,12 @@ object Scheduler {
         WorkManager.getInstance(context).cancelUniqueWork(NIGHT_WORK)
     }
 
+    /** After the usual hours changed, work already waiting is asked for anew. */
+    fun replan(context: Context) {
+        val waiting = Store.get(context).get(Status.PLANNED, Status.ENCODING).any { !it.urgent }
+        if (waiting && !NightWorker.working) startNight(context, ExistingWorkPolicy.REPLACE)
+    }
+
     fun evening(context: Context) {
         Replacer.purge(context)
         Media.scan(context)
@@ -164,7 +175,17 @@ object Scheduler {
             Notifications.evening(context, planned)
             if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)
         }
+        remind(context)
+        // Pause holds until the user says otherwise; the evening is when to ask.
+        if (paused(context)) Notifications.resumeTonight(context, store.get(Status.PAUSED).size)
         scheduleEvening(context)
+    }
+
+    /** Once a week, while smaller copies still wait to be checked. */
+    private fun remind(context: Context) {
+        val settings = Settings(context)
+        if (Store.get(context).get(Status.REVIEW).isEmpty()) return
+        if (System.currentTimeMillis() - settings.remindedAt >= 7 * 86_400_000L) Notifications.morning(context)
     }
 }
 
@@ -178,6 +199,10 @@ class AlarmReceiver : BroadcastReceiver() {
                     Scheduler.EVENING -> Scheduler.evening(app)
                     Scheduler.PAUSE -> Scheduler.pause(app)
                     Scheduler.RESUME -> Scheduler.resume(app)
+                    Scheduler.RESUME_TONIGHT -> {
+                        Scheduler.finishTonight(app)
+                        Scheduler.resume(app)
+                    }
                     Scheduler.FINISH -> Scheduler.finishTonight(app)
                     Scheduler.MORNING -> Notifications.morning(app)
                     Scheduler.CHECK -> Scheduler.check(app)

@@ -8,6 +8,20 @@ import java.time.LocalTime
 enum class Range { ORDINARY, HLG, HDR10, UNKEEPABLE }
 
 object Rules {
+    /** Smaller copies waiting to be checked may take this much; then the nights wait. */
+    const val UNCHECKED_LIMIT = 10_000_000_000L
+
+    /**
+     * Minutes until the night's work may start: none from half an hour before the usual plug-in
+     * time until wake-up, and otherwise however long it is until then.
+     */
+    fun minutesUntilNight(now: java.time.LocalTime, plugIn: java.time.LocalTime, wake: java.time.LocalTime): Long {
+        val from = plugIn.minusMinutes(30)
+        val inside = if (from <= wake) now >= from && now < wake else now >= from || now < wake
+        if (inside) return 0
+        return ((from.toSecondOfDay() - now.toSecondOfDay() + 86_400) % 86_400) / 60L
+    }
+
     /**
      * Whether two small grey pictures of the same moment, [side] by [side], show different things.
      * Compression softens a picture a little everywhere; damage changes it a lot, in all of it or

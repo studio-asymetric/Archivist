@@ -87,6 +87,11 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                             delay(10_000)
                             continue
                         }
+                        // Copies nobody has looked at must not fill the phone.
+                        if (!urgentOnly && store.get(Status.REVIEW).sumOf { it.outputSize } >= Rules.UNCHECKED_LIMIT) {
+                            Report.add(context, "Waiting: too many results to be checked")
+                            break
+                        }
                         showProgress(item.name + if (queue.size > 1) " (${queue.size - 1} more)" else "")
                         compressOne(context, store, item)
                         if (store.byId(item.id)?.note?.startsWith(Encoder.NO_SPACE) == true) outOfSpace = true

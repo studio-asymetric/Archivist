@@ -61,7 +61,12 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
 
     // Changes count right away. The evening notification follows them when this page is left.
     DisposableEffect(Unit) {
-        onDispose { if (settings.setupDone) Scheduler.scheduleEvening(context) }
+        onDispose {
+            if (settings.setupDone) {
+                Scheduler.scheduleEvening(context)
+                fileWork.launch { Scheduler.replan(context) }
+            }
+        }
     }
 
     key(version) {

@@ -164,6 +164,7 @@ object Encoder {
             // Ordinary colours made from HDR look different by design, so there is nothing to compare.
             suspectMark(partial).delete()
             if (!spec.sdr && runCatching { damaged(context, source, partial, before.durationMs) }.getOrDefault(false)) suspectMark(partial).createNewFile()
+            Marker.add(partial)
             if (!partial.renameTo(done)) throw Skip("Could not save the result")
         } catch (e: Exception) {
             dir.deleteRecursively()

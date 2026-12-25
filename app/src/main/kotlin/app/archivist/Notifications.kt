@@ -63,12 +63,14 @@ object Notifications {
     fun morning(context: Context) {
         val items = Store.get(context).get(Status.REVIEW)
         if (items.isEmpty()) return
+        Settings(context).remindedAt = System.currentTimeMillis()
+        val full = items.sumOf { it.outputSize } >= Rules.UNCHECKED_LIMIT
         val freed = Formatter.formatShortFileSize(context, items.sumOf { it.size - it.outputSize })
         manager(context).notify(
             MORNING,
             builder(context, "ask")
                 .setContentTitle("I compressed these videos for you. Check if they're okay.")
-                .setContentText("${plural(items.size)}, $freed can be freed.")
+                .setContentText("${plural(items.size)}, $freed can be freed." + if (full) " No more are compressed until you check some." else "")
                 .setContentIntent(open(context, "review"))
                 .setAutoCancel(true)
                 .build(),
@@ -85,6 +87,17 @@ object Notifications {
         if (now) builder.addAction(action(context, "Move to tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
         manager(context).notify(PAUSED, builder.build())
     }
+
+    fun resumeTonight(context: Context, count: Int) = manager(context).notify(
+        PAUSED,
+        builder(context, "ask")
+            .setContentTitle("Resume tonight?")
+            .setContentText("${plural(count)} paused. Finished parts are kept.")
+            .addAction(action(context, "Resume tonight", Scheduler.broadcast(context, Scheduler.RESUME_TONIGHT)))
+            .setContentIntent(open(context, "queue"))
+            .setAutoCancel(true)
+            .build(),
+    )
 
     fun cancelPaused(context: Context) = manager(context).cancel(PAUSED)
 

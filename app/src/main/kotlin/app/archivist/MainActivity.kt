@@ -226,20 +226,20 @@ private fun Home(go: (String) -> Unit) {
         Appearing(older.takeIf { it > 0 }) { Link(R.drawable.ic_older, "Older videos", "$it could be compressed") { go("older") } }
 
         val kept = done.filter { it.backup != null }
-        // Last night's result while it is news, otherwise everything so far.
-        val settings = Settings(context)
-        val lastNight = System.currentTimeMillis() - settings.nightAt < 24 * 3_600_000L
         val waiting = queue.filter { it.status != Status.PAUSED }
         val finished = review + done
         Panel {
             Column(Modifier.fillMaxWidth().dots().padding(16.dp)) {
-                Text(if (lastNight) "Saved last night" else "Space freed", style = MaterialTheme.typography.titleMedium)
+                // Nothing is freed until the user has said yes, so the two are never added up.
+                val ready = review.sumOf { it.size - it.outputSize }.coerceAtLeast(0)
+                val freed = done.filter { it.backup == null }.sumOf { it.size - it.outputSize }
+                Text(if (review.isNotEmpty()) "Ready to free" else "Space freed", style = MaterialTheme.typography.titleMedium)
                 // Counts up to the new number rather than switching to it.
-                val saved by animateFloatAsState(
-                    (if (lastNight) settings.nightSaved else done.filter { it.backup == null }.sumOf { it.size - it.outputSize }).toFloat(),
-                    tween(900), label = "saved",
-                )
-                Text(size(saved.toLong()), style = MaterialTheme.typography.displaySmall)
+                val shown by animateFloatAsState((if (review.isNotEmpty()) ready else freed).toFloat(), tween(900), label = "saved")
+                Text(size(shown.toLong()), style = MaterialTheme.typography.displaySmall)
+                if (review.isNotEmpty()) {
+                    Text("Once you check them under Review." + if (freed > 0) " Freed so far: ${size(freed)}." else "", style = MaterialTheme.typography.bodyMedium)
+                }
                 if (waiting.isNotEmpty()) {
                     val count = if (waiting.size == 1) "1 video waiting" else "${waiting.size} videos waiting"
                     // Guessed from what finished videos on this phone came down to; no guess before the first.

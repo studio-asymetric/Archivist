@@ -515,6 +515,17 @@ class PipelineTest {
         assertTrue(!Encoder.suspectMark(File(review.output!!)).exists())
     }
 
+    @Test fun a_finished_file_is_recognised_after_a_new_install() = runBlocking {
+        val review = compressed(software())
+        assertTrue(!Marker.has(context, review.uri))
+        Replacer.replace(context, review)
+        assertTrue(Marker.has(context, Media.original(context, review.uri)))
+        // As on a new phone: nothing remembered, the same file found again.
+        store.delete(store.get(Status.DONE).single())
+        Media.scan(context, since = 0)
+        assertTrue(store.get(Status.PLANNED).none { it.uri == review.uri })
+    }
+
     @Test fun hdr_turns_into_the_right_ordinary_colours() {
         val w = 512
         val h = 288

@@ -241,14 +241,7 @@ fun Preview(
                                     close()
                                 }
                             }
-                            if (item != null && Rules.canTakeOut(item.status)) {
-                                if (item.urgent) Pill("Finish tonight", false) { Scheduler.finishTonight(context, item.id); close() }
-                                Pill("Take out of queue", false) {
-                                    Store.get(context).save(item.copy(status = Status.SKIPPED, note = "You removed it"))
-                                    Encoder.drop(context, item)
-                                    close()
-                                }
-                            }
+                            if (item != null && item.urgent && Rules.canTakeOut(item.status)) Pill("Finish tonight", false) { Scheduler.finishTonight(context, item.id); close() }
                         }
                         Details(video, open) {
                             scope.launch { if (open) sheet.bottomSheetState.partialExpand() else sheet.bottomSheetState.expand() }

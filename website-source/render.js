@@ -1,5 +1,5 @@
 // Makes the phone's pictures for the website: run "python3 -m http.server 8123" in the repository's root, then "node website-source/render.js".
-// screen-1.webp and screen-2.webp come from screens.html, phone.webp is the 3D phone standing still, share.jpg comes from share.html.
+// screen-1.webp and screen-2.webp come from screens.html, phone.webp is the 3D phone standing still, share.jpg and share-sk.jpg come from share.html.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const out = path.join(__dirname, '../website');
@@ -42,5 +42,7 @@ const out = path.join(__dirname, '../website');
   await share.evaluate(() => document.fonts.ready);
   await share.waitForTimeout(1000);
   await share.screenshot({ path: path.join(out, 'share.jpg'), quality: 86 });
+  await share.evaluate(() => { document.querySelector('h1').innerHTML = 'Videá<br>sa zmenšia,<br>kým spíš'; });
+  await share.screenshot({ path: path.join(out, 'share-sk.jpg'), quality: 86 });
   await browser.close();
 })();

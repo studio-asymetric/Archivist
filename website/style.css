@@ -1,6 +1,7 @@
 /* Colours are the app's own, from Theme.kt */
 @font-face { font-family: "Strichpunkt Sans"; src: url(fonts/strichpunkt-sans-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Roboto"; src: url(fonts/roboto.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Roboto"; src: url(fonts/roboto-ext.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+2190-2193; }
 
 :root {
   color-scheme: light dark;
@@ -35,6 +36,10 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 nav { display: flex; gap: clamp(16px, 2vw, 32px); }
 nav a { padding: 10px 0; text-decoration: none; }
 nav a:hover { text-decoration: underline; }
+nav { align-items: center; }
+.lang { display: flex; padding: 3px; border: 1px solid #ffffff59; border-radius: 99px; font-size: 15px; }
+.lang a { padding: 5px 11px; border-radius: 99px; }
+.lang [aria-current] { background: #fff; color: #1C1038; font-weight: 500; }
 .hero .split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4vw; align-items: center; }
 .pitch { padding-block: 64px 88px; }
 .pitch p { max-width: 33em; margin: 24px 0 32px; font-size: 19px; color: #E9E2FA; }
@@ -269,4 +274,5 @@ footer p { margin: 0; }
   .track i { left: 56px; top: calc((var(--from) - 11%) * 1.5); width: 52px; height: calc(var(--long) * 1.5); padding: 0; font-size: 0; background: linear-gradient(#8A55FF, #B99BFF) 0 0 / 100% var(--done, 100%) no-repeat #3A2370; }
   .track u { bottom: auto; left: 124px; padding: 0 0 0 12px; }
 }
+@media (max-width: 480px) { nav .extra { display: none; } nav { gap: 11px; font-size: 15.5px; } .lang { font-size: 14px; } .lang a { padding: 5px 9px; } }
 @media (max-width: 420px) { .brand { font-size: 0; gap: 0; } }

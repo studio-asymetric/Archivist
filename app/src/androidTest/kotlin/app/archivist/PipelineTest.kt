@@ -445,6 +445,19 @@ class PipelineTest {
         assertTrue("not a short stretch: ${after.durationMs}", after.durationMs in 30..400)
     }
 
+    @Test fun the_quality_slider_reaches_waiting_videos() {
+        Media.scan(context, since = 0)
+        val settings = Settings(context)
+        settings.quality = 22
+        val item = store.get(Status.PLANNED).first()
+        store.save(item.copy(spec = settings.spec(true).copy(crf = 24f).encode()))
+        settings.nowSpec = settings.spec(true).copy(crf = 24f)
+        useQuality(context, 20)
+        assertEquals(22f, Spec.decode(store.byId(item.id)!!.spec!!).crf)
+        assertEquals(22f, settings.nowSpec.crf)
+        useQuality(context, 22)
+    }
+
     @Test fun hdr_turns_into_the_right_ordinary_colours() {
         val w = 512
         val h = 288

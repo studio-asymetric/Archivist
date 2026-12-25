@@ -1,5 +1,6 @@
 package app.archivist
 
+import android.content.Context
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.app.UiModeManager
 import androidx.compose.foundation.clickable
@@ -285,11 +286,13 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
 /** The same number as HandBrake's quality slider, with better picture to the right. */
 @Composable
 private fun Quality(settings: Settings) {
+    val context = LocalContext.current.applicationContext
     var picked by remember { mutableFloatStateOf(settings.quality.toFloat()) }
     val rf = picked.roundToInt()
     Heading("Quality: RF $rf" + if (rf == RECOMMENDED_QUALITY) " (default)" else "")
     Slider(
-        -picked, { picked = -it; settings.quality = picked.roundToInt() },
+        -picked, { picked = -it },
+        onValueChangeFinished = { fileWork.launch { useQuality(context, picked.roundToInt()) } },
         valueRange = -QUALITY_RANGE.last.toFloat()..-QUALITY_RANGE.first.toFloat(),
         steps = QUALITY_RANGE.last - QUALITY_RANGE.first - 1,
     )
@@ -305,8 +308,33 @@ private fun Quality(settings: Settings) {
     )
     if (rf != RECOMMENDED_QUALITY) TextButton(onClick = {
         picked = RECOMMENDED_QUALITY.toFloat()
-        settings.quality = RECOMMENDED_QUALITY
+        fileWork.launch { useQuality(context, RECOMMENDED_QUALITY) }
     }) { Text("Back to default") }
+    Text(
+        "Applies from the next video, also ones already waiting. A video already started keeps the quality it began with.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/**
+ * Takes the slider's number to everything not started yet, including videos that were queued with
+ * their own choices. A video with finished parts keeps its number, or the parts would be lost.
+ */
+internal fun useQuality(context: Context, quality: Int) {
+    val settings = Settings(context)
+    val change = quality - settings.quality
+    if (change == 0) return
+    fun moved(spec: Spec) = spec.copy(crf = (spec.crf + change).coerceAtLeast(14f))
+    val store = Store.get(context)
+    val last = settings.nowSpec
+    store.get(Status.PLANNED, Status.PAUSED, Status.ENCODING).forEach { item ->
+        // Read before the setting changes: this is what a started video is being made with.
+        val spec = NightWorker.specFor(context, item)
+        if (item.status == Status.ENCODING || Encoder.parts(context, item) != null) store.save(item.copy(spec = spec.encode()))
+        else if (item.spec != null) store.save(item.copy(spec = moved(spec).encode()))
+    }
+    settings.quality = quality
+    settings.nowSpec = moved(last)
 }
 
 @Composable

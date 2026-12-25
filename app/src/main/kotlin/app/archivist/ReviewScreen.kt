@@ -276,6 +276,7 @@ private fun Compare(item: Item, close: () -> Unit) {
         Timeline(
             item.uri, item.durationMs, playing, { players[0].currentPosition },
             { at -> players.forEach { it.seekTo(at) } }, ::play,
+            sliding = { on -> players.forEach { it.setScrubbingModeEnabled(on) } },
         )
         Text("Hold to see the original. Pinch or tap twice to zoom.", style = MaterialTheme.typography.bodySmall)
     }

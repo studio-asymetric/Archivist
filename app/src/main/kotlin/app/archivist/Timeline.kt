@@ -47,6 +47,8 @@ private fun clock(ms: Long) = "${ms / 60_000}:%02d".format(ms / 1000 % 60)
 fun Timeline(
     source: Uri, durationMs: Long, playing: Boolean, position: () -> Long, seek: (Long) -> Unit, play: () -> Unit,
     modifier: Modifier = Modifier,
+    /** True while a finger slides along, so that the player can keep up with it. */
+    sliding: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current.applicationContext
     val pictures = remember(source) { mutableStateMapOf<Int, ImageBitmap>() }
@@ -81,6 +83,7 @@ fun Timeline(
         }
     }
     val move by rememberUpdatedState(seek)
+    val slide by rememberUpdatedState(sliding)
     fun go(share: Float) {
         at = (share.coerceIn(0f, 1f) * durationMs).toLong()
         move(at)
@@ -108,9 +111,9 @@ fun Timeline(
                 .pointerInput(durationMs) { detectTapGestures { go(it.x / size.width) } }
                 .pointerInput(durationMs) {
                     detectHorizontalDragGestures(
-                        onDragStart = { held = true; go(it.x / size.width) },
-                        onDragEnd = { held = false },
-                        onDragCancel = { held = false },
+                        onDragStart = { held = true; slide(true); go(it.x / size.width) },
+                        onDragEnd = { held = false; slide(false) },
+                        onDragCancel = { held = false; slide(false) },
                     ) { change, _ -> change.consume(); go(change.position.x / size.width) }
                 },
         ) {

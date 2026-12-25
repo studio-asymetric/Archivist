@@ -226,6 +226,7 @@ fun Preview(
                             Timeline(
                                 video.uri, video.durationMs, playing, { player.currentPosition }, { player.seekTo(it) },
                                 { player.playWhenReady = !player.playWhenReady }, Modifier.padding(end = 12.dp, top = 6.dp, bottom = 6.dp),
+                                sliding = { player.setScrubbingModeEnabled(it) },
                             )
                         }
                         Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

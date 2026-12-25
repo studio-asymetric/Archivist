@@ -284,6 +284,7 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
                     position = ::position,
                     seek = ::seek,
                     play = { play(!playing) },
+                    sliding = { player.setScrubbingModeEnabled(it); source.setScrubbingModeEnabled(it) },
                 )
                 Text("Tap to pause. Hold the picture to see the original.", style = MaterialTheme.typography.bodySmall)
             }

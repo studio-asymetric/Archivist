@@ -238,9 +238,12 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         }
                         Encoder.compress(context, item, spec) {
                             // Finished sections are skipped at once; the estimate counts from there.
-                            if (from < 0 || it > from && System.currentTimeMillis() - fromAt < 2_000) {
+                            // Only in the first moments: moved along for ever, it left nothing to judge the pace by.
+                            if (from < 0) {
                                 from = it
                                 fromAt = System.currentTimeMillis()
+                            } else if (it > from && System.currentTimeMillis() - fromAt < 2_000) {
+                                from = it
                             }
                             running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f), expected = expected)
                         }

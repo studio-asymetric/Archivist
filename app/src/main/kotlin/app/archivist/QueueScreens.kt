@@ -144,6 +144,12 @@ fun QueuePicture(item: Item, progress: Float?) {
             } else if (item.onTheWay() != null) {
                 Working(Modifier.matchParentSize(), now = false, seed = (item.id % 997).toFloat())
             }
+            if (item.status == Status.REVIEW) {
+                // The same green tick that marks a compressed video under Videos.
+                Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(22.dp).clip(CircleShape).background(Color(0xFF1E8E3E)), Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_compressed), "Compressed", Modifier.size(14.dp), tint = Color.White)
+                }
+            }
             if (item.status == Status.PAUSED) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)), Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_pause), "Paused", Modifier.size(18.dp), tint = Color.White)
@@ -364,6 +370,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                     Text("Videos that use a lot of data for every second. Those shrink the most. You decide where the line is.")
                     Text("Above ${threshold / 1_000_000} Mbit/s", style = MaterialTheme.typography.titleMedium)
                     Slider(threshold / 1_000_000f, { threshold = it.roundToInt() * 1_000_000; settings.threshold = threshold }, valueRange = 5f..40f)
+                    Text(Rules.limitInWords(threshold), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${if (large.size == 1) "1 video" else "${large.size} videos"} on this phone, ${size(large.sumOf { it.size })}",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -434,10 +441,19 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                chosen = if (whole) chosen - uris else chosen + uris
-                            }) { Text(if (whole) "Unselect month" else "Select month") }
+                            // The same circle as on a video, here for the whole month.
+                            Box(
+                                Modifier.toggleable(whole, role = Role.Checkbox) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    chosen = if (whole) chosen - uris else chosen + uris
+                                }.semantics { contentDescription = "Select $month" }.padding(8.dp)
+                                    .size(24.dp).clip(CircleShape)
+                                    .background(if (whole) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                    .border(1.5.dp, if (whole) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (whole) Text("✓", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                     items(videos, { it.uri.toString() }, contentType = { "video" }) { video ->

@@ -516,7 +516,8 @@ private fun ToCheck(items: List<Item>, review: () -> Unit) = Column(Modifier.pad
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(32.dp))
-            QueuePicture(item, 1f)
+            // Nothing left to count: no ring and no percentage, only a tick on the picture.
+            QueuePicture(item, null)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

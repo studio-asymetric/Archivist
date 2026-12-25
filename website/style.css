@@ -108,6 +108,16 @@ h3 { margin: 0 0 6px; font: 600 18px/1.35 Roboto, system-ui, sans-serif; }
 .tiles svg { display: block; width: 100%; aspect-ratio: 1; border-radius: 12px; }
 .tiles i { position: absolute; left: 8px; top: 8px; margin-right: 8px; padding: 2px 7px; border-radius: 4px; background: #000a; color: #fff; font: 500 13px/1.4 Roboto, sans-serif; }
 
+/* The personal note: night again, like the top */
+.why { position: relative; isolation: isolate; overflow: clip; color: #fff; background: linear-gradient(200deg, #4520A0, #1D0E48 40%, #08041A); }
+.why .field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; }
+.why::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #08041Aa6; }
+.why h2 { font-size: clamp(20px, 1.6vw, 28px); color: #CDB5FF; }
+.letter { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 32px 7vw; margin-top: clamp(20px, 2vw, 36px); }
+.letter p { margin: 0 0 1.1em; font-size: clamp(18px, 1.35vw, 25px); line-height: 1.55; color: #EFEAFB; max-width: 36em; }
+.letter .big-line { margin: 0; font: 500 clamp(34px, 4.6vw, 92px)/1.07 var(--head); letter-spacing: -.012em; color: #fff; text-wrap: balance; }
+.letter .sign { margin: 1.4em 0 0; font: 500 clamp(24px, 1.9vw, 34px)/1.2 var(--head); color: #fff; }
+
 .install { background: #6A2BE0; color: #fff; }
 .install .items { list-style: none; counter-reset: step; }
 .install li { counter-increment: step; }
@@ -127,7 +137,7 @@ footer p { margin: 0; }
 /* Room for one phone only */
 @media (max-width: 1320px) { .second { display: none; } }
 @media (max-width: 1240px) { .items { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 1000px) { main .split, .group { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { main .split, .group, .letter { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 1800px) {
   body { font-size: 19px; }
   h3 { font-size: 21px; }

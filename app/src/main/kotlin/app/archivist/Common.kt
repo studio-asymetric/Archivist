@@ -55,7 +55,7 @@ fun size(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.curre
 fun Title(text: String, back: (() -> Unit)? = null) {
     Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back != null) {
-            IconButton(onClick = back, modifier = Modifier.offset(x = (-12).dp)) { Icon(painterResource(R.drawable.ic_back), "Back") }
+            IconButton(onClick = back, modifier = Modifier.offset(x = (-12).dp).size(40.dp)) { Icon(painterResource(R.drawable.ic_back), "Back") }
         }
         Text(text, style = MaterialTheme.typography.headlineLarge)
     }

@@ -23,7 +23,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-val HEADER = 56.dp
+/** As tall as a page name with its room, so "Archivist" sits where the other names do. */
+val HEADER = 72.dp
 /** How far the fade behind the status bar reaches below the status bar and the name. */
 private val BELOW = 36.dp
 

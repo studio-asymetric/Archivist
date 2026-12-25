@@ -89,14 +89,16 @@ object Encoder {
      * Returns the finished, checked file. Throws [Skip] when the video should be left alone.
      * If cancelled, finished sections stay and the next call carries on from them.
      */
-    suspend fun compress(context: Context, item: Item, spec: Spec, progress: (Float) -> Unit = {}): File {
+    suspend fun compress(context: Context, item: Item, wanted: Spec, progress: (Float) -> Unit = {}): File {
         val source = Media.original(context, item.uri)
         val before = Media.probe(context, source)
-        if (before.hdr) throw Skip("HDR10 or Dolby Vision, left as it is so nothing of the picture is lost")
-        if (before.fps > 100) throw Skip("Slow motion, left as it is")
-        if (before.audioTracks > 1) throw Skip("Has several sound tracks, which would be lost")
+        if (before.hdr) throw Skip("A kind of Dolby Vision that cannot be kept, so it is left as it is")
+        // The software encoder's way to ordinary colours is made for HLG only; HDR10 stays HDR there.
+        val spec = if (before.pq && wanted.software) wanted.copy(sdr = false) else wanted
+        if (before.fps > 100 && !spec.anyway) throw Skip("Slow motion, left as it is")
+        if (before.audioTracks > 1 && !spec.anyway) throw Skip("Has several sound tracks, which would be lost")
         Joiner.unsupportedSound(context, source)?.let { throw Skip("Its kind of sound ($it) cannot be kept") }
-        if (!spec.software &&
+        if (!spec.software && !spec.anyway &&
             !Rules.savesEnough(item.size, Rules.expectedSize(item.durationMs, hardwareBitrate(spec, before)))
         ) {
             throw Skip("Would not get meaningfully smaller")
@@ -133,7 +135,7 @@ object Encoder {
             if (spec.software) {
                 val began = SystemClock.elapsedRealtime()
                 val fps = before.fps.roundToInt().coerceIn(1, 120).takeIf { before.fps > 0 } ?: 30
-                val frames = SoftwareEncoder.section(context, source, temporary, spec, fps, start, end, before.hlg) {
+                val frames = SoftwareEncoder.section(context, source, temporary, spec, fps, start, end, before) {
                     progress((it.toFloat() / wholeUs).coerceIn(0f, 1f))
                     coolDown(context)
                 }
@@ -149,7 +151,7 @@ object Encoder {
         }
         progress(1f)
         try {
-            Joiner.join(context, source, sections, partial, ordinary = before.hlg && spec.sdr)
+            Joiner.join(context, source, sections, partial, ordinary = before.tenBit && spec.sdr)
             check(context, partial, before, spec, item)
             if (!partial.renameTo(done)) throw Skip("Could not save the result")
         } catch (e: Exception) {
@@ -177,14 +179,18 @@ object Encoder {
             throw Skip("The result had a different length")
         }
         if (before.audioTracks > 0 && after.audioTracks == 0) throw Skip("The result lost its sound")
-        if (before.hlg && !spec.sdr && !after.hlg) throw Skip("The result would have lost HDR")
+        if (!spec.sdr && (before.hlg && !after.hlg || before.pq && !after.pq)) throw Skip("The result would have lost HDR")
         val (w, h) = spec.outputSize(before.width, before.height)
         if (abs(minOf(after.width, after.height) - minOf(w, h)) > 2 || abs(maxOf(after.width, after.height) - maxOf(w, h)) > 2) {
             throw Skip("This phone cannot compress this picture size")
         }
-        if (!Rules.savesEnough(item.size, file.length())) {
+        // Gone ahead with knowingly: any gain will do, but never a larger file.
+        if (if (spec.anyway) file.length() >= item.size else !Rules.savesEnough(item.size, file.length())) {
             val size = { bytes: Long -> Formatter.formatShortFileSize(context, bytes) }
-            throw Skip("Result was not at least 20 % smaller: ${size(item.size)} would only become ${size(file.length())}")
+            throw Skip(
+                (if (spec.anyway) "Result was not smaller" else "Result was not at least 20 % smaller") +
+                    ": ${size(item.size)} would only become ${size(file.length())}",
+            )
         }
         val retriever = MediaMetadataRetriever()
         try {

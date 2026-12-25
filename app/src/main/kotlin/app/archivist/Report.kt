@@ -67,7 +67,7 @@ object Report {
         add(
             context,
             "Compressing ${item.width}x${item.height} to ${w}x$h, ${item.fps.toInt()} fps, ${item.durationMs / 1000} s, " +
-                "${probe?.codec ?: "unknown codec"}${if (probe?.hlg == true) ", HDR" else ""}, " +
+                "${probe?.codec ?: "unknown codec"}${if (probe?.hlg == true) ", HDR" else if (probe?.pq == true) ", HDR10" else ""}, " +
                 if (spec.software) "software ${spec.effort}" else "video chip",
         )
     }

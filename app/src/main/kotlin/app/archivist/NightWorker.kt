@@ -180,7 +180,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             if (!spec.software || covered < 0.05f || millis < 30_000) return
             val (w, h) = spec.outputSize(item.width, item.height)
             val frames = covered * item.durationMs / 1000f * item.fps * (w.toFloat() * h / (1920 * 1080))
-            val hdr = runCatching { Media.probe(context, Media.original(context, item.uri)).hlg }.getOrNull() ?: return
+            val hdr = runCatching { Media.probe(context, Media.original(context, item.uri)).tenBit }.getOrNull() ?: return
             Settings(context).learnSpeed(spec.effort, hdr, frames / (millis / 1000f))
         }
 
@@ -193,7 +193,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             var fromAt = 0L
             var work: Spec? = null
             running.value = Running(item.id, item.name, 0f, began)
-            Notifications.progress(context, running.value!!, item.urgent)
+            Notifications.progress(context, running.value!!, item.urgent, item.uri)
             try {
                 coroutineScope {
                     // Pausing or removing the video in the app stops the work on it.
@@ -207,7 +207,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                             delay(1000)
                             running.value?.let {
                                 val more = store.get(Status.PLANNED).count { other -> other.urgent || !item.urgent }
-                                Notifications.progress(context, it.copy(more = more, hot = Encoder.hot), item.urgent)
+                                Notifications.progress(context, it.copy(more = more, hot = Encoder.hot), item.urgent, item.uri)
                             }
                         }
                     }

@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.text.format.Formatter
 
@@ -80,7 +82,7 @@ object Notifications {
                 .setContentText("${plural(count)} waiting. Finished parts are kept.")
                 .addAction(action(context, "Resume", Scheduler.broadcast(context, Scheduler.RESUME)))
                 .setContentIntent(open(context, "queue"))
-        if (now) builder.addAction(action(context, "Finish tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
+        if (now) builder.addAction(action(context, "Move to tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
         manager(context).notify(PAUSED, builder.build())
     }
 
@@ -94,12 +96,17 @@ object Notifications {
     }
 
     /** A progress bar in the notification shade, updated while a video is compressed. */
-    fun progress(context: Context, running: Running, startedByUser: Boolean) {
+    fun progress(context: Context, running: Running, startedByUser: Boolean, video: Uri) {
         manager(context)
         val builder = builder(context, "work")
+            // The picture at the place in the video the work has got to.
+            .setLargeIcon(frame(context, video, running))
             .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()))
             .setContentText(listOfNotNull(running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" }).joinToString(" · "))
             .addAction(action(context, "Pause", Scheduler.broadcast(context, Scheduler.PAUSE)))
+        // Asked for right now: it can also be left to the night instead.
+        if (startedByUser) builder.addAction(action(context, "Move to tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
+        builder
             .setProgress(100, (running.done * 100).toInt(), false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -111,6 +118,23 @@ object Notifications {
         }
         manager(context).notify(WORKING, builder.build())
     }
+
+    /** Read anew only every tenth of the way: once a second would take from the compressing. */
+    private fun frame(context: Context, video: Uri, running: Running): Bitmap? {
+        val key = running.id to (running.done * 10).toInt()
+        shown?.let { (at, picture) -> if (at == key) return picture }
+        val picture = runCatching {
+            MediaMetadataRetriever().use {
+                it.setDataSource(context, video)
+                val millis = it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+                it.getScaledFrameAtTime((millis * running.done).toLong().coerceAtLeast(1000) * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 384)
+            }
+        }.getOrNull()
+        shown = key to picture
+        return picture
+    }
+
+    @Volatile private var shown: Pair<Pair<Long, Int>, Bitmap?>? = null
 
     fun cancelProgress(context: Context) = manager(context).cancel(WORKING)
 

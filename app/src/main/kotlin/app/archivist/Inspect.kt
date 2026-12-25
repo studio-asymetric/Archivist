@@ -129,7 +129,7 @@ fun Inspect(id: Long, close: () -> Unit) {
                         }
                     }) { Text("Resume") }
                     if (video.urgent && (waiting || video.status == Status.PAUSED)) {
-                        OutlinedButton(onClick = { Scheduler.finishTonight(context, id) }) { Text("Finish tonight") }
+                        OutlinedButton(onClick = { Scheduler.finishTonight(context, id) }) { Text("Move to tonight") }
                     }
                     if (video.status != Status.SKIPPED) TextButton(onClick = { confirm = true }) { Text("Remove") }
                 }

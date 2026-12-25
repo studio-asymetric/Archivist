@@ -77,7 +77,7 @@ object Predictor {
         try {
             for (start in starts) {
                 val frames = SoftwareEncoder.section(
-                    context, source, sample, quick, fps.roundToInt().coerceIn(1, 120), start, start + length, probe.hlg,
+                    context, source, sample, quick, fps.roundToInt().coerceIn(1, 120), start, start + length, probe,
                 ) {}
                 if (frames == 0) continue
                 val (bytes, count) = total.others to total.keys
@@ -99,7 +99,7 @@ object Predictor {
         Forecast(
             range = Rules.uncertainty(each).let { (middle * (1 - it)).toLong()..(middle * (1 + it)).toLong() },
             // Real results from this phone beat timing a few seconds of samples.
-            seconds = Settings(context).realSpeed(spec.effort, probe.hlg).takeIf { it > 0 }
+            seconds = Settings(context).realSpeed(spec.effort, probe.tenBit).takeIf { it > 0 }
                 ?.let { (frames * (w.toDouble() * h / (1920 * 1080)) / it).toLong() }
                 ?: (millis / 1000f * frames / sampled.coerceAtLeast(1) * Tuning.timeAgainstFast(spec.effort)).toLong(),
             bitsPerPixel = picture * 8.0 / (w.toDouble() * h * frames.coerceAtLeast(1)),

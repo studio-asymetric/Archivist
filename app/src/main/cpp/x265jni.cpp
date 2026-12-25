@@ -60,7 +60,8 @@ static jbyteArray join(JNIEnv *env, x265_nal *nals, uint32_t count) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_app_archivist_X265_open(JNIEnv *env, jobject, jint width, jint height, jint fps,
-        jstring preset, jfloat crf, jint fullRange, jint primaries, jint transfer, jint matrix, jint depth, jint tone) {
+        jstring preset, jfloat crf, jint fullRange, jint primaries, jint transfer, jint matrix, jint depth, jint tone,
+        jstring display, jstring light) {
     const x265_api *api = x265_api_get(depth);
     if (!api) return 0;
     x265_param *p = api->param_alloc();
@@ -84,6 +85,16 @@ JNIEXPORT jlong JNICALL Java_app_archivist_X265_open(JNIEnv *env, jobject, jint 
     p->vui.colorPrimaries = primaries;
     p->vui.transferCharacteristics = transfer;
     p->vui.matrixCoeffs = matrix;
+    // HDR10 files also say what kind of screen they were made on; players need that to look right.
+    const std::pair<const char *, jstring> extras[] = {{"master-display", display}, {"max-cll", light}};
+    for (const auto &extra : extras) {
+        const char *value = env->GetStringUTFChars(extra.second, nullptr);
+        if (value[0]) {
+            api->param_parse(p, extra.first, value);
+            api->param_parse(p, "hdr10", "1");
+        }
+        env->ReleaseStringUTFChars(extra.second, value);
+    }
     x265_encoder *encoder = api->encoder_open(p);
     if (!encoder) { api->param_free(p); return 0; }
     Encoder *e = new Encoder();

@@ -4,7 +4,41 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** The decisions of the app, free of Android code so they can be tested on a computer. */
+/** How bright a video can get, and whether that survives compressing. */
+enum class Range { ORDINARY, HLG, HDR10, UNKEEPABLE }
+
 object Rules {
+    private const val DOLBY_PROFILE_8 = 0x100
+
+    /**
+     * Dolby Vision profile 8, what phones record, holds an ordinary HLG or HDR10 picture with Dolby's
+     * tuning beside it: the picture is kept, the tuning is not. Its other profiles have no such
+     * picture and are left alone. The numbers are Android's names for profiles and transfers.
+     */
+    fun range(dolby: Boolean, profile: Int, transfer: Int): Range {
+        val plain = when (transfer) {
+            7 -> Range.HLG
+            6 -> Range.HDR10
+            else -> Range.ORDINARY
+        }
+        if (!dolby) return plain
+        val readable = profile == DOLBY_PROFILE_8 || profile == 0 && plain == Range.HLG
+        return if (readable && plain != Range.ORDINARY) plain else Range.UNKEEPABLE
+    }
+
+    /**
+     * Android's record of an HDR10 screen (CTA-861.3) in the words x265 takes: the mastering display
+     * and the brightest light levels. Null when the file does not say.
+     */
+    fun hdr10(info: ByteArray?): Pair<String, String>? {
+        if (info == null || info.size < 25) return null
+        val n = IntArray(12) { (info[1 + it * 2].toInt() and 255) or ((info[2 + it * 2].toInt() and 255) shl 8) }
+        val (rx, ry, gx, gy, bx) = n
+        val (by, wx, wy) = listOf(n[5], n[6], n[7])
+        if (n[8] == 0) return null
+        return "G($gx,$gy)B($bx,$by)R($rx,$ry)WP($wx,$wy)L(${n[8] * 10_000L},${n[9]})" to "${n[10]},${n[11]}"
+    }
+
     private const val FULL_HD = 1920.0 * 1080.0
 
     /** Scales a bitrate given for 1080p60 to another picture size and frame rate. */
@@ -41,6 +75,30 @@ object Rules {
 
     /** Waiting for its turn, so it can be taken out again. */
     fun canTakeOut(status: Status?) = status == Status.PLANNED || status == Status.PAUSED
+
+    /** For a video that was left alone: what the user can do about it, in plain words. */
+    fun advice(note: String): String = when {
+        note.startsWith("HDR10 or Dolby") -> "Archivist can keep this kind now. Try it again."
+        note.startsWith("Slow motion") || note.startsWith("Has several sound") || note.startsWith("Its kind of sound") ||
+            note.startsWith("A kind of Dolby") -> "Compressing would lose part of the video, so there is nothing to change here."
+        note.startsWith("You removed") -> "Put it back whenever you like."
+        note.startsWith("Would") || note.startsWith("Result was not") ->
+            "It is already small for what it shows. A slower effort under Compress now may still gain a little."
+        note.startsWith("Not enough") || note.startsWith("No space") -> "Free some room on the phone, then try again."
+        else -> "You can try again, for this video only, with another choice under Compress now."
+    }
+
+    /**
+     * What going ahead anyway can cost, for a video that was left alone. Null when it cannot be done:
+     * its sound or its kind of HDR would not come through at all.
+     */
+    fun risk(note: String): String? = when {
+        note.startsWith("Slow motion") -> "Slow motion may play at normal speed in some apps, or look less smooth."
+        note.startsWith("Has several sound") -> "Only the first sound track is kept. The others are not in the new file."
+        note.startsWith("Would") || note.startsWith("Result was not at least") ->
+            "The new file may be only a little smaller. If it is not smaller at all, it is thrown away."
+        else -> null
+    }
 
     /** A short line about where it stands, or null when it has not been touched. */
     fun standing(status: Status?, urgent: Boolean): String? = when (status) {

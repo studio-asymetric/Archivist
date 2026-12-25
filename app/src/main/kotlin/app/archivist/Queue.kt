@@ -302,7 +302,7 @@ fun Queue(back: () -> Unit) {
     asking?.let { item ->
         // The list does not know which videos are HDR, so the choice is always offered here.
         val isHdr by produceState(false, item.uri) {
-            value = withContext(Dispatchers.IO) { runCatching { Media.probe(context, item.uri).hdr }.getOrDefault(false) }
+            value = withContext(Dispatchers.IO) { runCatching { Media.probe(context, item.uri).let { p -> p.tenBit || p.hdr } }.getOrDefault(false) }
         }
         HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr)), hdr = true, close = { asking = null }) { spec ->
             check {
@@ -350,7 +350,7 @@ fun Queue(back: () -> Unit) {
                         val tonight = queue.filter { section(it) == Section.TONIGHT && it.status == Status.PLANNED }
                         Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
                         if (settings.softwareAtNight) {
-                            Chips(listOf<Pair<String?, String>>(null to "Usual effort") + EFFORTS.map { it to it }, effort) { picked ->
+                            Chips(listOf<Pair<String?, String>>(null to "Usual (${settings.effort.replaceFirstChar { it.uppercase() }})") + EFFORTS.map { it to it }, effort) { picked ->
                                 effort = picked
                                 tonight.forEach {
                                     val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = Tuning.crf(e)) }
@@ -434,6 +434,16 @@ fun Queue(back: () -> Unit) {
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    // Only what is most often wanted here; the rest is behind the dots.
+                                    if (!ready) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        fun press(run: () -> Unit): () -> Unit = { tick(HapticFeedbackConstants.CONFIRM); run() }
+                                        when {
+                                            item.status == Status.ENCODING -> Action("Pause", press { Scheduler.pause(context) })
+                                            item.status == Status.PAUSED -> Action("Resume", press { Scheduler.resume(context, item.id) })
+                                            !item.urgent -> Action("Compress now", press { asking = item })
+                                        }
+                                        if (item.urgent) Action("To tonight", press { Scheduler.finishTonight(context, item.id) })
+                                    }
                                 }
                                 val paused = item.status == Status.PAUSED
                                 val here = section(item)
@@ -502,11 +512,18 @@ private fun Swipe(modifier: Modifier, enabled: Boolean, armed: () -> Unit, away:
                 },
                 Orientation.Horizontal,
                 enabled = enabled,
-                onDragStopped = {
-                    if (past && away()) x.animateTo(-width.toFloat()) else x.animateTo(0f)
+                onDragStopped = { speed ->
+                    // A quick flick counts too, without having to travel far.
+                    if ((past || speed < -2000f) && away()) x.animateTo(-width.toFloat()) else x.animateTo(0f)
                     past = false
                 },
             ),
         ) { content() }
     }
 }
+
+/** A small button under a queued video. */
+@Composable
+private fun Action(text: String, press: () -> Unit) = Surface(
+    onClick = press, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer,
+) { Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }

@@ -88,9 +88,8 @@ fun Header(scroll: HeaderScroll, name: Boolean) {
         if (name) {
             Box(Modifier.padding(top = status).height(HEADER).clipToBounds()) {
                 Box(Modifier.offset { IntOffset(0, scroll.offset.roundToInt()) }.fillMaxSize().padding(horizontal = 16.dp), Alignment.CenterStart) {
-                    Text("Archivist", style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = MaterialTheme.typography.headlineLarge.fontFamily, fontWeight = MaterialTheme.typography.headlineLarge.fontWeight,
-                    ))
+                    // As large as the names of the other pages.
+                    Text("Archivist", style = MaterialTheme.typography.headlineLarge, maxLines = 1)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package app.archivist
 
+import org.junit.Assert.assertTrue
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDateTime
@@ -119,5 +120,45 @@ class RulesTest {
         listOf(Status.ENCODING, Status.REVIEW, Status.REPLACING, Status.DONE).forEach { assertFalse(Rules.canCompress(it)) }
         assertEquals(listOf(Status.PLANNED, Status.PAUSED), Status.entries.filter(Rules::canTakeOut))
         Status.entries.forEach { assertTrue(it.name, Rules.standing(it, false) != null) }
+    }
+
+    @Test
+    fun dolby_vision_is_kept_only_when_a_plain_picture_is_underneath() {
+        assertEquals(Range.HLG, Rules.range(dolby = false, profile = 0, transfer = 7))
+        assertEquals(Range.HDR10, Rules.range(dolby = false, profile = 0, transfer = 6))
+        assertEquals(Range.HLG, Rules.range(dolby = true, profile = 0x100, transfer = 7))
+        assertEquals(Range.HDR10, Rules.range(dolby = true, profile = 0x100, transfer = 6))
+        assertEquals(Range.UNKEEPABLE, Rules.range(dolby = true, profile = 0x20, transfer = 6))
+        assertEquals(Range.UNKEEPABLE, Rules.range(dolby = true, profile = 0x80, transfer = 6))
+        assertEquals(Range.UNKEEPABLE, Rules.range(dolby = true, profile = 0, transfer = 0))
+    }
+
+    @Test
+    fun hdr10_screen_record_is_read_in_its_order() {
+        val values = intArrayOf(34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 1000, 50, 900, 300)
+        val info = ByteArray(25)
+        values.forEachIndexed { i, v ->
+            info[1 + i * 2] = v.toByte()
+            info[2 + i * 2] = (v shr 8).toByte()
+        }
+        assertEquals("G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)" to "900,300", Rules.hdr10(info))
+        assertEquals(null, Rules.hdr10(null))
+    }
+
+    @Test
+    fun a_video_left_alone_comes_with_advice_that_fits() {
+        assertTrue(Rules.advice("HDR10 or Dolby Vision, left as it is").contains("Try it again"))
+        assertTrue(Rules.advice("Slow motion, left as it is").contains("nothing to change"))
+        assertTrue(Rules.advice("Result was not at least 20 % smaller: 1 MB").contains("slower effort"))
+    }
+
+    @Test
+    fun compress_anyway_is_offered_only_where_something_can_come_out() {
+        assertTrue(Rules.risk("Slow motion, left as it is") != null)
+        assertTrue(Rules.risk("Result was not at least 20 % smaller: 1 MB") != null)
+        assertEquals(null, Rules.risk("Its kind of sound (MP3) cannot be kept"))
+        assertEquals(null, Rules.risk("A kind of Dolby Vision that cannot be kept, so it is left as it is"))
+        val spec = Spec(true, "fast", 20f, 1, 0, anyway = true)
+        assertEquals(spec, Spec.decode(spec.encode()))
     }
 }

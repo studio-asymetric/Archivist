@@ -1,5 +1,14 @@
 package app.archivist
 
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.contentDescription
@@ -131,6 +140,11 @@ fun QueuePicture(item: Item, progress: Float?) {
             } else if (item.onTheWay() != null) {
                 Working(Modifier.matchParentSize(), now = false, seed = (item.id % 997).toFloat())
             }
+            if (item.status == Status.PAUSED) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)), Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_pause), "Paused", Modifier.size(18.dp), tint = Color.White)
+                }
+            }
         }
     }
 }
@@ -157,6 +171,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     val store = Store.get(context)
     val version by store.changes.collectAsState()
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
     val check = rememberBatteryCheck()
     var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
     inspecting?.let { Inspect(it) { inspecting = null } }
@@ -166,6 +181,9 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     var filtering by remember { mutableStateOf(false) }
     var minimum by remember { mutableFloatStateOf(0f) }
     var folder by remember { mutableStateOf("") }
+    var choosingFolder by remember { mutableStateOf(false) }
+    var defining by remember { mutableStateOf(false) }
+    var threshold by remember { mutableIntStateOf(settings.threshold) }
     var chosen by remember { mutableStateOf(setOf<android.net.Uri>()) }
     val predictions = remember { mutableStateMapOf<android.net.Uri, String>() }
 
@@ -178,7 +196,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         .filter {
             !worthwhileOnly || (
                 Rules.isWatched(it.folder, watched) && it.uri !in known &&
-                    Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, settings.threshold)
+                    Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, threshold)
                 )
         }
         .sortedByDescending { if (sort == Sort.RATE) it.bitrate else if (sort == Sort.SIZE) it.size else it.created }
@@ -188,20 +206,28 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
     val selected = picked.filter { it.supported && Rules.canCompress(known[it.uri]?.status) }
     // Picking a video checks it right away. Large selections wait for the button.
     var checkAll by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf<android.net.Uri?>(null) }
     val toCheck = selected.filter { predictions[it.uri] == null || predictions[it.uri] == CHECKING }
-    LaunchedEffect(selected.map { it.uri }, checkAll) {
-        if (toCheck.size > 5 && !checkAll) return@LaunchedEffect
-        for (video in toCheck) {
-            predictions[video.uri] = CHECKING
+    // The one being worked on stays until it is done or unticked; unticking it ends the work at once.
+    val next = toCheck.firstOrNull { it.uri == checking }
+        ?: toCheck.firstOrNull().takeIf { checkAll || toCheck.size <= 5 }
+    LaunchedEffect(next?.uri) {
+        val video = next ?: run { checkAll = false; return@LaunchedEffect }
+        checking = video.uri
+        predictions[video.uri] = CHECKING
+        try {
             predictions[video.uri] = predictText(context, video)
+        } finally {
+            // Stopped halfway: nothing is left saying it is still being worked out.
+            if (predictions[video.uri] == CHECKING) predictions.remove(video.uri)
         }
-        checkAll = false
     }
 
     fun add(urgent: Boolean, spec: Spec? = null) {
         scope.launch {
             withContext(Dispatchers.IO) { Media.enqueue(context, selected, urgent, spec) }
             chosen = emptySet()
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             queued()
         }
     }
@@ -263,10 +289,43 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
                     Heading("Sort by")
                     Chips(Sort.entries.map { it to it.label }, sort) { sort = it }
-                    Heading("Folder")
-                    Chips(listOf("" to "All folders") + all.orEmpty().map { it.folder }.distinct().sorted().map { it to it.trimEnd('/') }, folder) { folder = it }
                     Heading(if (minimum < 1) "Any bitrate" else "At least ${minimum.toInt()} Mbit/s")
                     Slider(minimum, { minimum = it }, valueRange = 0f..80f)
+                }
+            }
+        }
+        if (choosingFolder) {
+            ModalBottomSheet(onDismissRequest = { choosingFolder = false }) {
+                val folders = all.orEmpty().groupBy { it.folder }.toSortedMap()
+                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item { Box(Modifier.padding(horizontal = 24.dp)) { Heading("Folder") } }
+                    items(listOf("") + folders.keys, key = { it }) { name ->
+                        val videos = if (name == "") all.orEmpty() else folders[name].orEmpty()
+                        ListItem(
+                            headlineContent = { Text(if (name == "") "All folders" else name.trimEnd('/')) },
+                            supportingContent = { Text("${if (videos.size == 1) "1 video" else "${videos.size} videos"} · ${size(videos.sumOf { it.size })}") },
+                            trailingContent = { RadioButton(folder == name, null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.selectable(folder == name, role = Role.RadioButton) {
+                                folder = name; chosen = emptySet(); choosingFolder = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (defining) {
+            ModalBottomSheet(onDismissRequest = { defining = false }) {
+                Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val large = all.orEmpty().filter { Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, threshold) }
+                    Text("What is worth compressing?", style = MaterialTheme.typography.headlineSmall)
+                    Text("Videos that use a lot of data for every second. Those shrink the most. You decide where the line is.")
+                    Text("Above ${threshold / 1_000_000} Mbit/s", style = MaterialTheme.typography.titleMedium)
+                    Slider(threshold / 1_000_000f, { threshold = it.roundToInt() * 1_000_000; settings.threshold = threshold }, valueRange = 5f..40f)
+                    Text(
+                        "${if (large.size == 1) "1 video" else "${large.size} videos"} on this phone, ${size(large.sumOf { it.size })}",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -283,7 +342,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
             }
         }
         val selecting = picked.isNotEmpty()
-        fun toggle(uri: android.net.Uri) { chosen = if (uri in chosen) chosen - uri else chosen + uri }
+        fun toggle(uri: android.net.Uri) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); chosen = if (uri in chosen) chosen - uri else chosen + uri }
         Box(Modifier.weight(1f)) {
             LazyVerticalGrid(
                 GridCells.Fixed(2), Modifier.fillMaxSize(), grid,
@@ -293,15 +352,27 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 item("top", { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Title("Videos")
-                        Halves("All", "Worth compressing", worthwhileOnly) { worthwhileOnly = it; chosen = emptySet() }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { chosen = if (picked.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
-                                Text(if (picked.isEmpty()) "Select all ${shown.size}" else "Clear selection")
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(!worthwhileOnly, { worthwhileOnly = false; chosen = emptySet() }, { Text("All") })
+                            FilterChip(worthwhileOnly, { worthwhileOnly = true; chosen = emptySet() }, { Text("Worth compressing") })
                             Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { defining = true }) { Icon(painterResource(R.drawable.ic_gear), "Change what is worth compressing") }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { choosingFolder = true }, modifier = Modifier.weight(1f, fill = false)) {
+                                Icon(painterResource(R.drawable.ic_folder), null, Modifier.padding(end = 8.dp))
+                                Text(if (folder == "") "All folders" else folder.trimEnd('/').substringAfterLast('/'), maxLines = 1)
+                            }
                             TextButton(onClick = { filtering = true }) {
                                 Icon(painterResource(R.drawable.ic_filter), null, Modifier.padding(end = 8.dp))
-                                Text(if (folder == "" && minimum < 1) "Sort and filter" else "Filtered")
+                                Text(if (minimum < 1) "Sort and filter" else "Filtered")
+                            }
+                        }
+                        // Only once something is ticked: before that there is nothing to do with all of them.
+                        if (picked.isNotEmpty()) {
+                            Row {
+                                TextButton(onClick = { chosen = shown.map { it.uri }.toSet() }) { Text("Select all ${shown.size}") }
+                                TextButton(onClick = { chosen = emptySet() }) { Text("Clear selection") }
                             }
                         }
                         if (all == null) {
@@ -325,6 +396,8 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                         val item = known[video.uri]
                         Tile(
                             Modifier.animateItem(), video, item, predictions[video.uri], video.uri in chosen,
+                            unlikely = !video.supported || item?.status == Status.SKIPPED || predictions[video.uri] == NOT_WORTH ||
+                                item == null && !Rules.isAboveThreshold(video.size, video.durationMs, video.width, video.height, 30f, threshold),
                             open = {
                                 when {
                                     selecting -> toggle(video.uri)
@@ -365,7 +438,7 @@ private fun month(seconds: Long): String =
  * Tapping opens it, holding selects it.
  */
 @Composable
-private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String?, chosen: Boolean, open: () -> Unit, select: () -> Unit) {
+private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String?, chosen: Boolean, unlikely: Boolean, open: () -> Unit, select: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     val inset by animateDpAsState(if (chosen) 8.dp else 0.dp, label = "chosen")
     val mark = when (item?.status) {
@@ -374,14 +447,18 @@ private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String
         Status.ENCODING -> "Compressing"
         Status.PAUSED -> "Paused"
         Status.REVIEW, Status.REPLACING -> "Check"
-        Status.DONE -> "✓ Smaller"
-        Status.SKIPPED -> "Skipped"
+        // These two are shown as a small round sign instead.
+        Status.DONE, Status.SKIPPED -> null
         Status.REJECTED, Status.RESTORED -> "Original kept"
     }
     Box(
         modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(onClickLabel = "Open", onLongClickLabel = "Select", onLongClick = select, onClick = open)
-            .semantics { contentDescription = listOfNotNull(video.name, mark).joinToString(", ") },
+            .semantics {
+                contentDescription = listOfNotNull(
+                    video.name, mark, "Compressed".takeIf { item?.status == Status.DONE }, "Not recommended".takeIf { unlikely },
+                ).joinToString(", ")
+            },
     ) {
         Box(Modifier.fillMaxSize().padding(inset).clip(shape)) {
             Thumbnail(video.uri, Modifier.fillMaxSize())
@@ -407,9 +484,11 @@ private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String
             }
         }
         Column(Modifier.align(Alignment.TopStart).padding(8.dp).padding(end = 36.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Small, filled and without a ring, so it is never taken for the box that selects.
+            if (item?.status == Status.DONE) Sign(R.drawable.ic_compressed, Color(0xFF1E8E3E))
+            else if (unlikely) Sign(R.drawable.ic_not_recommended, Color.Black.copy(alpha = 0.6f))
             if (mark != null) Label(mark)
-            if (!video.supported) Label("Can't compress")
-            if (estimate != null) Label(estimate)
+            if (estimate != null && estimate != NOT_WORTH) Label(estimate)
         }
         Box(
             Modifier.align(Alignment.TopEnd).toggleable(chosen, role = Role.Checkbox) { select() }.padding(8.dp)
@@ -479,6 +558,11 @@ private fun ScrollHandle(grid: LazyGridState, places: List<String>, modifier: Mo
     }
 }
 
+@Composable
+private fun Sign(icon: Int, colour: Color) = Box(Modifier.size(20.dp).clip(CircleShape).background(colour), contentAlignment = Alignment.Center) {
+    Icon(painterResource(icon), null, Modifier.size(14.dp), tint = Color.White)
+}
+
 /** Small white text on the picture. */
 @Composable
 private fun Label(text: String) = Text(
@@ -498,6 +582,7 @@ class Length(val millis: Long, val pixels: Float, val hdr: Boolean)
 fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
+    val view = LocalView.current
     val last = remember { settings.nowSpec }
     var effort by remember { mutableStateOf(last.effort.takeIf { last.software }) }
     var sdr by remember { mutableStateOf(last.sdr) }
@@ -522,6 +607,8 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
                     effort = effort ?: settings.effort, crf = Tuning.crf(effort ?: settings.effort), sdr = if (hdr) sdr else last.sdr,
                 )
                 settings.nowSpec = spec
+                // The one moment the user sets the work off themselves.
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 close()
                 start(spec)
             }) { Text("Start") }
@@ -530,6 +617,7 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
 }
 
 private const val CHECKING = "Estimating saved space"
+private const val NOT_WORTH = "not worth compressing"
 
 private suspend fun predictText(context: android.content.Context, video: Video): String = try {
     val settings = Settings(context)

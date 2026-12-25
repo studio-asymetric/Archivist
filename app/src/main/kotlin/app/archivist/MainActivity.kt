@@ -1,5 +1,8 @@
 package app.archivist
 
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -121,7 +124,7 @@ class MainActivity : ComponentActivity() {
                                                         Spacer(Modifier.height(8.dp))
                                                     }
                                                 }
-                                                if (page == "history") History(title) else Review(title)
+                                                if (page == "history") History(title) { go("settings") } else Review(title)
                                             }
                                             else -> Home(go)
                                         }
@@ -286,6 +289,8 @@ private fun Status() {
     val active = running
     val last by NightWorker.finished.collectAsState()
     val store = Store.get(context)
+    val view = LocalView.current
+    LaunchedEffect(last) { if (last?.fresh(System.currentTimeMillis()) == true) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
     // A video that has just finished stays for a moment, with what it saved.
     val justDone = last?.takeIf { it.fresh(now) }?.let { store.byId(it.id) }?.takeIf { it.status == Status.REVIEW }
     val paused = items(Status.PAUSED)
@@ -350,10 +355,33 @@ private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
 }
 
 @Composable
-private fun History(title: @Composable () -> Unit) {
+private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val all = items(Status.DONE, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
     val write = rememberWriteRequest()
+    val scope = rememberCoroutineScope()
+    val check = rememberBatteryCheck()
+    var viewing by remember { mutableStateOf<Pair<Item, Video>?>(null) }
+    var asking by remember { mutableStateOf<Item?>(null) }
+    viewing?.let { (opened, video) ->
+        val store = Store.get(context)
+        Preview(video, store.byId(opened.id), false, select = null, compress = { viewing = null; asking = opened }, close = { viewing = null }, settings = settings)
+    }
+    asking?.let { item ->
+        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, false)), hdr = true, close = { asking = null }) { spec ->
+            check {
+                Store.get(context).save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode(), note = null))
+                Scheduler.startNow(context)
+            }
+        }
+    }
+    val open: (Item) -> Unit = { item ->
+        scope.launch {
+            val video = withContext(Dispatchers.IO) { Media.library(context).firstOrNull { it.uri == item.uri } }
+            if (video != null) viewing = item to video
+            else Toast.makeText(context, "This video is no longer on the phone", Toast.LENGTH_SHORT).show()
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current)) {
             item {
                 title()
@@ -366,7 +394,7 @@ private fun History(title: @Composable () -> Unit) {
                     Status.REJECTED -> "You kept the original"
                     else -> item.note ?: "Skipped"
                 }
-                Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.animateItem().fillMaxWidth().clickable(onClickLabel = "Open") { open(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Thumbnail(item.uri, Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(item.name)

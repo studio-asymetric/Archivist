@@ -24,7 +24,14 @@ data class Video(
 }
 
 /** What the file itself says, beyond what the gallery knows. */
-data class Probe(val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int, val hlg: Boolean = false, val codec: String = "")
+data class Probe(
+    val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int, val hlg: Boolean = false, val codec: String = "",
+    /** HDR10, and the measurements of the screen it was graded on, when the file says. */
+    val pq: Boolean = false, val hdrInfo: ByteArray? = null,
+) {
+    /** HDR that is kept, in 10 bits all the way through. */
+    val tenBit get() = hlg || pq
+}
 
 object Media {
     fun permissions(): Array<String> = buildList {
@@ -181,6 +188,8 @@ object Media {
             var audio = 0
             var hdr = false
             var hlg = false
+            var pq = false
+            var info: ByteArray? = null
             var duration = 0L
             var width = 0
             var height = 0
@@ -201,12 +210,15 @@ object Media {
                             .getOrElse { f.getFloat(MediaFormat.KEY_FRAME_RATE) }
                     }
                     val transfer = if (f.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0
-                    // HLG, what Pixel phones record, can be kept. The other kinds carry extra data that would be lost.
-                    hdr = mime == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION || transfer == MediaFormat.COLOR_TRANSFER_ST2084
-                    hlg = !hdr && transfer == MediaFormat.COLOR_TRANSFER_HLG
+                    val profile = if (f.containsKey(MediaFormat.KEY_PROFILE)) f.getInteger(MediaFormat.KEY_PROFILE) else 0
+                    val range = Rules.range(mime == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION, profile, transfer)
+                    hdr = range == Range.UNKEEPABLE
+                    hlg = range == Range.HLG
+                    pq = range == Range.HDR10
+                    info = f.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO)?.let { b -> ByteArray(b.remaining()).also { b.duplicate().get(it) } }
                 }
             }
-            return Probe(fps, audio, hdr, duration, width, height, hlg, codec)
+            return Probe(fps, audio, hdr, duration, width, height, hlg, codec, pq, info)
         } finally {
             extractor.release()
         }

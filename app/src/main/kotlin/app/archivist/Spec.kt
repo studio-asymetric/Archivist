@@ -56,8 +56,10 @@ data class Spec(
     val shortSide: Int,
     /** HDR becomes ordinary colours. */
     val sdr: Boolean = false,
+    /** The user chose to go ahead despite what [Rules.risk] warned about. */
+    val anyway: Boolean = false,
 ) {
-    fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide" + if (sdr) ";sdr" else ""
+    fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide" + (if (sdr) ";sdr" else "") + if (anyway) ";anyway" else ""
 
     /** For "try again": one clear step up in quality. */
     fun better() = copy(crf = (crf - 3).coerceAtLeast(14f), hardwareBitrate = hardwareBitrate * 3 / 2)
@@ -73,7 +75,7 @@ data class Spec(
     companion object {
         fun decode(text: String): Spec {
             val p = text.split(';')
-            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt(), p.getOrNull(5) == "sdr")
+            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt(), "sdr" in p.drop(5), "anyway" in p.drop(5))
         }
     }
 }

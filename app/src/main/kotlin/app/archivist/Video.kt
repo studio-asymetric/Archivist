@@ -100,13 +100,15 @@ private fun MediaFormat.int(key: String, fallback: Int) = if (containsKey(key)) 
 object SoftwareEncoder {
     /**
      * Returns the number of frames encoded. [frame] is called after each with its time, to show
-     * progress and wait out heat. [hlg] means HDR comes in: it is kept in
+     * progress and wait out heat. [probe] says when HDR comes in: it is kept in
      * 10 bits all the way through, unless [spec] asks for ordinary colours.
      */
     suspend fun section(
         context: Context, source: Uri, target: File, spec: Spec, fps: Int,
-        startUs: Long, endUs: Long, hlg: Boolean = false, frame: suspend (Long) -> Unit,
+        startUs: Long, endUs: Long, probe: Probe? = null, frame: suspend (Long) -> Unit,
     ): Int {
+        val hlg = probe?.hlg == true
+        val tenBit = probe?.tenBit == true
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var handle = 0L
@@ -114,11 +116,17 @@ object SoftwareEncoder {
         try {
             extractor.setDataSource(context, source, null)
             val input = extractor.selectFirst("video/") ?: throw Skip("No picture in this file")
-            if (hlg && Build.VERSION.SDK_INT < 33) throw Skip("HDR needs Android 13 or newer with the software encoder")
+            if (tenBit && Build.VERSION.SDK_INT < 33) throw Skip("HDR needs Android 13 or newer with the software encoder")
             input.setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
-                if (hlg) CodecCapabilities.COLOR_FormatYUVP010 else CodecCapabilities.COLOR_FormatYUV420Flexible,
+                if (tenBit) CodecCapabilities.COLOR_FormatYUVP010 else CodecCapabilities.COLOR_FormatYUV420Flexible,
             )
+            // Dolby Vision's picture is ordinary H.265 underneath, which every decoder for it reads.
+            if (input.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION) {
+                input.setString(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_VIDEO_HEVC)
+                input.removeKey(MediaFormat.KEY_PROFILE)
+                input.removeKey(MediaFormat.KEY_LEVEL)
+            }
             // The rotation is kept as a note in the file, so the decoder must not turn the picture itself.
             input.setInteger(MediaFormat.KEY_ROTATION, 0)
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
@@ -154,7 +162,7 @@ object SoftwareEncoder {
                 val time = info.presentationTimeUs
                 if (info.size > 0 && time >= startUs && time < endUs) {
                     val image = codec.getOutputImage(o) ?: throw Skip("This phone's video decoder cannot be read")
-                    if (hlg && image.format != ImageFormat.YCBCR_P010) throw Skip("This phone's video decoder cannot keep HDR")
+                    if (tenBit && image.format != ImageFormat.YCBCR_P010) throw Skip("This phone's video decoder cannot keep HDR")
                     val crop = image.cropRect
                     if (handle == 0L) {
                         val out = codec.outputFormat
@@ -167,8 +175,13 @@ object SoftwareEncoder {
                             MediaFormat.COLOR_STANDARD_BT2020 -> 9 to 9
                             else -> 1 to 1
                         }
-                        // Transfer 18 is HLG, 1 is ordinary video.
-                        handle = if (hlg) {
+                        // Transfer 18 is HLG, 16 is HDR10, 1 is ordinary video.
+                        handle = if (probe?.pq == true) {
+                            val info = out.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO)
+                                ?.let { b -> ByteArray(b.remaining()).also { b.duplicate().get(it) } }
+                            val (display, light) = Rules.hdr10(info ?: probe.hdrInfo) ?: ("" to "")
+                            X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 16, 9, depth = 10, display = display, light = light)
+                        } else if (hlg) {
                             if (spec.sdr) X265.open(w, h, fps, spec.effort, spec.crf, full, 1, 1, 1, tone = 1)
                             else X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 18, 9, depth = 10)
                         } else {
@@ -431,12 +444,14 @@ object Joiner {
         var standard = MediaFormat.COLOR_STANDARD_BT709
         var range = MediaFormat.COLOR_RANGE_LIMITED
         var transfer = 0
+        var info: ByteArray? = null
         for (i in 0 until source.trackCount) {
             val f = source.getTrackFormat(i)
             if (!f.getString(MediaFormat.KEY_MIME)!!.startsWith("video/")) continue
             standard = f.int(MediaFormat.KEY_COLOR_STANDARD, standard)
             range = f.int(MediaFormat.KEY_COLOR_RANGE, range)
             transfer = f.int(MediaFormat.KEY_COLOR_TRANSFER, transfer)
+            f.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO)?.let { b -> info = ByteArray(b.remaining()).also { b.duplicate().get(it) } }
         }
         val space = when (standard) {
             MediaFormat.COLOR_STANDARD_BT601_PAL, MediaFormat.COLOR_STANDARD_BT601_NTSC -> C.COLOR_SPACE_BT601
@@ -445,7 +460,14 @@ object Joiner {
         }
         return ColorInfo.Builder().setColorSpace(space)
             .setColorRange(if (range == MediaFormat.COLOR_RANGE_FULL) C.COLOR_RANGE_FULL else C.COLOR_RANGE_LIMITED)
-            .setColorTransfer(if (transfer == MediaFormat.COLOR_TRANSFER_HLG) C.COLOR_TRANSFER_HLG else C.COLOR_TRANSFER_SDR)
+            .setColorTransfer(
+                when (transfer) {
+                    MediaFormat.COLOR_TRANSFER_HLG -> C.COLOR_TRANSFER_HLG
+                    MediaFormat.COLOR_TRANSFER_ST2084 -> C.COLOR_TRANSFER_ST2084
+                    else -> C.COLOR_TRANSFER_SDR
+                },
+            )
+            .setHdrStaticInfo(info)
             .build()
     }
 

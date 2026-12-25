@@ -124,7 +124,8 @@ fun Timeline(
         }
         Text(
             "${clock(at)} / ${clock(durationMs)}", Modifier.padding(start = 10.dp),
-            style = MaterialTheme.typography.labelMedium,
+            // Every digit as wide as the next, so the strip beside it does not move as time passes.
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
         )
     }
 }

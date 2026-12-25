@@ -135,7 +135,7 @@ class PipelineTest {
         clean()
         Settings(context).softwareAtNight = true
         Settings(context).effort = "fast"
-        Settings(context).crf = 30
+        Settings(context).crf = 30f
         Settings(context).shortSide = shortSide
         video = publish(makeVideo(File(context.cacheDir, "soft.mp4"), width, height))
         Media.scan(context, since = 0)
@@ -198,9 +198,8 @@ class PipelineTest {
         assertTrue("predicted $range, got $real", real in range.first * 7 / 10..range.last * 13 / 10)
     }
 
-    @Test fun benchmark_measures_and_recommends() = runBlocking {
-        val best = Benchmark.run(context, secondsPerStep = 2) {}
-        assertTrue(best in EFFORTS)
+    @Test fun benchmark_measures_every_effort() = runBlocking {
+        Benchmark.run(context, secondsPerStep = 2) {}
         assertTrue(Settings(context).speed("fast") > 0)
     }
 
@@ -220,7 +219,7 @@ class PipelineTest {
         clean()
         Settings(context).softwareAtNight = software
         Settings(context).effort = "fast"
-        Settings(context).crf = 30
+        Settings(context).crf = 30f
         HardwareEncoder.videoMime = "video/avc"
         video = publish(makeVideo(File(context.cacheDir, "tall.mp4"), 1280, 720, rotation = 90))
         Media.scan(context, since = 0)
@@ -261,7 +260,7 @@ class PipelineTest {
         clean()
         Settings(context).softwareAtNight = true
         Settings(context).effort = "fast"
-        Settings(context).crf = 30
+        Settings(context).crf = 30f
         video = publish(makeHdrVideo(File(context.cacheDir, "hdr.mp4")))
         Media.scan(context, since = 0)
         val item = store.get(Status.PLANNED).single()
@@ -300,7 +299,7 @@ class PipelineTest {
         val chroma = ByteBuffer.allocateDirect(w * h / 2).order(ByteOrder.LITTLE_ENDIAN)
         // Values sit in the upper 10 bits, as phones deliver them.
         for (i in 0 until w * h / 4) chroma.putShort(i * 2, (512 shl 6).toShort())
-        val handle = X265.open(w, h, 30, "ultrafast", 8, 0, 9, 18, 9, depth = 10)
+        val handle = X265.open(w, h, 30, "ultrafast", 8f, 0, 9, 18, 9, depth = 10)
         assertTrue("no 10-bit encoder", handle != 0L)
         FileOutputStream(file).use { stream ->
             val muxer = Mp4Muxer.Builder(SeekableMuxerOutput.of(stream)).build()

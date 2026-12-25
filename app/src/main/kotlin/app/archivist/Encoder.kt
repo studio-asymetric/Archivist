@@ -19,6 +19,9 @@ class Skip(message: String) : Exception(message)
 
 /** Compresses one video in sections, joins them and checks the result. */
 object Encoder {
+    const val NO_SPACE = "Not enough free space"
+    const val TRY_AGAIN = "Something went wrong, it will be tried once more"
+
     /** Tests shorten this. */
     var sectionUs = 10_000_000L
 
@@ -52,6 +55,16 @@ object Encoder {
         return Rules.scaled(spec.hardwareBitrate, w, h, probe.fps)
     }
 
+    /** True if finished sections from an earlier turn are waiting. */
+    fun started(context: Context, item: Item, spec: Spec) = workDir(context, item, spec).exists()
+
+    fun checkSpace(context: Context, item: Item) {
+        val needed = item.size + 500_000_000
+        if (context.filesDir.usableSpace < needed) {
+            throw Skip("$NO_SPACE: ${Formatter.formatShortFileSize(context, needed)} needed")
+        }
+    }
+
     /**
      * Returns the finished, checked file. Throws [Skip] when the video should be left alone.
      * If cancelled, finished sections stay and the next call carries on from them.
@@ -62,15 +75,13 @@ object Encoder {
         if (before.hdr) throw Skip("HDR10 or Dolby Vision, left as it is so nothing of the picture is lost")
         if (before.fps > 100) throw Skip("Slow motion, left as it is")
         if (before.audioTracks > 1) throw Skip("Has several sound tracks, which would be lost")
+        Joiner.unsupportedSound(context, source)?.let { throw Skip("Its kind of sound ($it) cannot be kept") }
         if (!spec.software &&
             !Rules.savesEnough(item.size, Rules.expectedSize(item.durationMs, hardwareBitrate(spec, before)))
         ) {
             throw Skip("Would not get meaningfully smaller")
         }
-        val needed = item.size + 500_000_000
-        if (context.filesDir.usableSpace < needed) {
-            throw Skip("Not enough free space: ${Formatter.formatShortFileSize(context, needed)} needed")
-        }
+        checkSpace(context, item)
 
         val dir = workDir(context, item, spec)
         // Sections made with other settings, or from an older version of the file, are useless.
@@ -81,7 +92,14 @@ object Encoder {
         val done = File(outputDir(context), "${item.id}.mp4")
         val partial = File(dir, "joined.mp4")
         val wholeUs = before.durationMs * 1000
-        val count = ((wholeUs + sectionUs - 1) / sectionUs).toInt().coerceAtLeast(1)
+        val length = File(dir, "length").let { file ->
+            // Kept for as long as the video takes, so finished sections still fit after an interruption.
+            file.takeIf { it.exists() }?.readText()?.toLongOrNull()
+                ?: sectionUs.takeIf { dir.list().orEmpty().any { name -> name.startsWith("section-") } }
+                ?: Rules.sectionUs(sectionUs, if (spec.software) Settings(context).speed(spec.effort) else 0f, before, spec)
+                    .also { file.writeText("$it") }
+        }
+        val count = ((wholeUs + length - 1) / length).toInt().coerceAtLeast(1)
         val (width, height) = spec.outputSize(before.width, before.height)
 
         val sections = (0 until count).map { File(dir, "section-%05d".format(it)) }
@@ -89,8 +107,8 @@ object Encoder {
             progress(i.toFloat() / count)
             if (section.exists()) continue
             coolDown(context)
-            val start = i * sectionUs
-            val end = if (i == count - 1) Long.MAX_VALUE else start + sectionUs
+            val start = i * length
+            val end = if (i == count - 1) Long.MAX_VALUE else start + length
             val temporary = File(dir, section.name + ".tmp")
             if (spec.software) {
                 val began = SystemClock.elapsedRealtime()
@@ -114,7 +132,7 @@ object Encoder {
             Joiner.join(context, source, sections, partial)
             check(context, partial, before, spec, item)
             if (!partial.renameTo(done)) throw Skip("Could not save the result")
-        } catch (e: Skip) {
+        } catch (e: Exception) {
             dir.deleteRecursively()
             throw e
         }

@@ -35,18 +35,28 @@ class RulesTest {
         assertEquals(at(23, 50), Rules.typicalTime(listOf(at(23, 40), at(0, 20), at(23, 50), at(1, 0), at(22, 0))))
     }
 
-    @Test fun the_most_careful_effort_that_fits_the_night_is_chosen() {
-        val speeds = mapOf("fast" to 12f, "medium" to 6f, "slow" to 2f)
-        assertEquals("medium", Rules.effortFor(speeds, 72_000, 6 * 3600L))
-        assertEquals("fast", Rules.effortFor(speeds, 72_000, 60L))
-        assertEquals("medium", Rules.effortFor(mapOf("fast" to 0f, "medium" to 0f), 72_000, 60L))
-    }
-
     @Test fun resolution_only_shrinks_to_standard_sizes_in_the_same_shape() {
-        val spec = Spec(true, "medium", 22, 10_000_000, 1080)
+        val spec = Spec(true, "medium", 22.5f, 10_000_000, 1080)
         assertEquals(1920 to 1080, spec.outputSize(3840, 2160))
         assertEquals(1080 to 1920, spec.outputSize(2160, 3840))
         assertEquals(1280 to 720, spec.outputSize(1280, 720))
         assertEquals(spec, Spec.decode(spec.encode()))
+    }
+
+    @Test fun forecast_is_careful_when_samples_differ() {
+        assertEquals(5, Rules.sampleCount(20_000))
+        assertEquals(20, Rules.sampleCount(734_000))
+        assertEquals(0.1, Rules.uncertainty(listOf(10.0, 10.0, 10.0)), 0.001)
+        assertEquals(0.5, Rules.uncertainty(listOf(1.0, 30.0, 2.0)), 0.001)
+        assertEquals(0.2, Rules.uncertainty(listOf(5.0)), 0.001)
+    }
+
+    @Test fun slow_encoding_gets_shorter_sections() {
+        val spec = Spec(true, "slower", 26.5f, 0, 0)
+        val probe = Probe(30f, 1, false, 60_000, 1920, 1080)
+        assertEquals(10_000_000, Rules.sectionUs(10_000_000, 0f, probe, spec))
+        assertEquals(10_000_000, Rules.sectionUs(10_000_000, 8f, probe, spec))
+        assertEquals(4_000_000, Rules.sectionUs(10_000_000, 0.5f, probe, spec))
+        assertEquals(2_000_000, Rules.sectionUs(10_000_000, 0.1f, probe, spec))
     }
 }

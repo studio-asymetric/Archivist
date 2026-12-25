@@ -4,9 +4,12 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,22 +38,57 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
  * is unplugged, picked up, or after its time limit; finished sections are kept for next time.
  */
 class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    /** Android may start the next turn while the last one is still putting its things away. */
+    override suspend fun doWork(): Result =
+        if (inputData.getBoolean(URGENT, false)) work() else turns.withLock { work() }
+
+    private suspend fun work(): Result {
         val context = applicationContext
         val store = Store.get(context)
         val urgentOnly = inputData.getBoolean(URGENT, false)
         logLastExit(context)
+        if (!urgentOnly) {
+            working = true
+            Scheduler.checkLater(context)
+        }
+        var pickedUp = false
         try {
-            while (true) {
-                val queue = store.get(Status.ENCODING, Status.PLANNED).filter { !urgentOnly || it.urgent }
-                val item = queue.firstOrNull() ?: break
-                showProgress(item.name + if (queue.size > 1) " (${queue.size - 1} more)" else "")
-                compressOne(context, store, item)
+            coroutineScope {
+                val work = launch {
+                    while (true) {
+                        val queue = store.get(Status.ENCODING, Status.PLANNED).filter { !urgentOnly || it.urgent }
+                        val item = queue.firstOrNull() ?: break
+                        showProgress(item.name + if (queue.size > 1) " (${queue.size - 1} more)" else "")
+                        compressOne(context, store, item)
+                    }
+                }
+                // In long-running mode Android itself does not stop the work when the phone is picked up.
+                val watcher = launch {
+                    val power = context.getSystemService(PowerManager::class.java)
+                    var on = 0
+                    while (!urgentOnly) {
+                        delay(5_000)
+                        // A notification lights the screen for a moment, which does not count.
+                        on = if (power.isInteractive) on + 1 else 0
+                        if (on >= 4) {
+                            pickedUp = true
+                            work.cancel()
+                        }
+                    }
+                }
+                work.join()
+                watcher.cancel()
             }
         } finally {
+            if (!urgentOnly) working = false
+            if (Build.VERSION.SDK_INT >= 35 && isStopped && stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) {
+                Settings(context).longModeAgain = System.currentTimeMillis() + 18 * 3_600_000L
+            }
             // "Compress now" reports each video by itself, right away.
             if (!urgentOnly && store.get(Status.REVIEW).isNotEmpty()) Scheduler.morningReview(context)
         }
+        // A new turn, for when the phone is left alone again. "Retry" would wait longer every time, up to hours.
+        if (pickedUp) Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
         return Result.success()
     }
 
@@ -60,7 +98,16 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             .firstOrNull()?.let { Log.i("Archivist", "Last exit: reason ${it.reason}, ${it.description}, ${it.pss} kB") }
     }
 
+    /**
+     * Long-running mode has no 10-minute turns, but Android allows it for 6 hours a day and only
+     * with battery optimisation off. Asking without permission confuses WorkManager: it then no
+     * longer stops the work when Android says so.
+     */
     private suspend fun showProgress(text: String) {
+        val exempt = applicationContext.getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(applicationContext.packageName)
+        val urgent = inputData.getBoolean(URGENT, false)
+        if (!urgent && (!exempt || System.currentTimeMillis() < Settings(applicationContext).longModeAgain)) return
         val type = if (Build.VERSION.SDK_INT >= 35) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
         } else {
@@ -75,6 +122,10 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     companion object {
         const val URGENT = "urgent"
 
+        /** True while the night work runs. Falls back to false when Android closes the app. */
+        @Volatile var working = false
+            private set
+
         private fun format(context: Context, bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
 
         /** Says in the app, and for "compress now" also in a notification, how a video ended. */
@@ -84,6 +135,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         }
         val running = MutableStateFlow<Running?>(null)
         private val oneAtATime = Mutex()
+        private val turns = Mutex()
 
         fun specFor(context: Context, item: Item): Spec {
             val settings = Settings(context)
@@ -119,7 +171,10 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     val file = withContext(Dispatchers.Default) {
                         val spec = specFor(context, item)
                         // Hours of night work are not spent on a video that would hardly shrink.
-                        if (spec.software && !item.urgent && item.spec == null && item.durationMs > 30_000) {
+                        if (spec.software && !item.urgent && item.spec == null && item.durationMs > 30_000 &&
+                            !Encoder.started(context, item, spec)
+                        ) {
+                            Encoder.checkSpace(context, item)
                             val forecast = Predictor.predict(context, item, spec)
                             if (!Rules.savesEnough(item.size, forecast.range.first)) {
                                 throw Skip("Would save only about ${forecast.savedPercent.coerceAtLeast(0)} %")
@@ -145,8 +200,10 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 report(context, item, "Not compressed. ${e.message}")
             } catch (e: Exception) {
                 Log.e("Archivist", "Could not compress ${item.name}", e)
-                store.save(item.copy(status = Status.SKIPPED, note = "Could not be compressed on this phone"))
-                report(context, item, "Could not be compressed on this phone")
+                // A passing problem should not rule a video out for good.
+                val text = if (item.note == Encoder.TRY_AGAIN) "Could not be compressed on this phone" else Encoder.TRY_AGAIN
+                store.save(item.copy(status = Status.SKIPPED, note = text))
+                report(context, item, text)
             } finally {
                 running.value = null
                 Notifications.cancelProgress(context)

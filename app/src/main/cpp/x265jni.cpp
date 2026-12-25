@@ -56,7 +56,7 @@ static jbyteArray join(JNIEnv *env, x265_nal *nals, uint32_t count) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_app_archivist_X265_open(JNIEnv *env, jobject, jint width, jint height, jint fps,
-        jstring preset, jint crf, jint fullRange, jint primaries, jint transfer, jint matrix, jint depth) {
+        jstring preset, jfloat crf, jint fullRange, jint primaries, jint transfer, jint matrix, jint depth) {
     const x265_api *api = x265_api_get(depth);
     if (!api) return 0;
     x265_param *p = api->param_alloc();

@@ -27,6 +27,12 @@ import java.util.Date
 class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf("home")
 
+    override fun onStart() {
+        super.onStart()
+        // Opening the app gives it Android's daily allowance for long work back.
+        Settings(this).longModeAgain = 0
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

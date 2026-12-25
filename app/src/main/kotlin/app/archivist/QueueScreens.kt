@@ -109,7 +109,7 @@ fun Queue(back: () -> Unit) {
             Heading("Tonight")
             Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.")
             if (settings.softwareAtNight) {
-                Chips(listOf<Pair<String?, String>>(null to "Usual effort") + NIGHT_EFFORTS.map { it to it }, effort) { picked ->
+                Chips(listOf<Pair<String?, String>>(null to "Usual effort") + EFFORTS.map { it to it }, effort) { picked ->
                     effort = picked
                     tonight.forEach {
                         val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = Tuning.crf(e)) }
@@ -128,8 +128,6 @@ fun Queue(back: () -> Unit) {
         }
     }
 }
-
-private val NIGHT_EFFORTS = listOf("fast", "medium", "slow", "slower")
 
 /** Three dots with less common actions behind them. */
 @Composable

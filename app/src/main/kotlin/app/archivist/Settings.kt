@@ -3,27 +3,21 @@ package app.archivist
 import android.content.Context
 import java.time.LocalTime
 
-class Settings(private val context: Context) {
+class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var folders: Set<String>
         get() = prefs.getStringSet("folders", emptySet())!!.toSet()
         set(v) = prefs.edit().putStringSet("folders", v).apply()
 
-    /** What the user picked in Advanced. Null: the app picks by itself. */
-    var effortChoice: String?
-        get() = prefs.getString("effortChoice", null)
+    var effort: String
+        get() = prefs.getString("effortChoice", null)?.takeIf { it in EFFORTS } ?: RECOMMENDED_EFFORT
         set(v) = prefs.edit().putString("effortChoice", v).apply()
 
-    /** The effort in use: the picked one, or the highest that fits a night on this phone. */
-    var effort: String
-        get() = effortChoice ?: Benchmark.recommend(context)
-        set(v) { effortChoice = v }
-
     /** Follows the effort. Only tests override it. */
-    var crf: Int
-        get() = prefs.getInt("crfOverride", Tuning.crf(effort))
-        set(v) = prefs.edit().putInt("crfOverride", v).apply()
+    var crf: Float
+        get() = prefs.getFloat("quality", Tuning.crf(effort))
+        set(v) = prefs.edit().putFloat("quality", v).apply()
 
     var shortSide: Int
         get() = prefs.getInt("shortSide", 0)
@@ -52,6 +46,11 @@ class Settings(private val context: Context) {
     fun setSpeed(effort: String, fps: Float) = prefs.edit().putFloat("fps_$effort", fps).apply()
 
     fun spec(software: Boolean) = Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide)
+
+    /** When Android allows long-running mode again after its daily limit was used up. */
+    var longModeAgain: Long
+        get() = prefs.getLong("longModeAgain", 0)
+        set(v) = prefs.edit().putLong("longModeAgain", v).apply()
 
     /** How the most recent video ended, shown in the app. */
     var lastResult: String?

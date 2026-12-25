@@ -18,8 +18,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.time.Duration
 import java.time.LocalDateTime
+import java.time.Duration
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -53,13 +53,11 @@ data class Forecast(
 }
 
 /**
- * Forecasts by really compressing three short samples at the fastest effort. What the other
+ * Forecasts by really compressing short samples at the fastest effort. What the other
  * efforts would do follows from how they compare with it, see [Tuning].
  */
 object Predictor {
-    private const val SAMPLE_US = 2_000_000L
-
-    suspend fun predict(context: Context, item: Item, spec: Spec): Forecast = withContext(Dispatchers.Default) {
+    suspend fun predict(context: Context, item: Item, spec: Spec, sampleUs: Long = 1_000_000): Forecast = withContext(Dispatchers.Default) {
         val source = Media.original(context, item.uri)
         val probe = Media.probe(context, source)
         val wholeUs = probe.durationMs * 1000
@@ -72,23 +70,35 @@ object Predictor {
             val size = Rules.expectedSize(probe.durationMs, Rules.scaled(spec.hardwareBitrate, w, h, fps)) + sound
             return@withContext Forecast(size * 95 / 100..size * 105 / 100, null, null, item.size)
         }
-        val length = minOf(SAMPLE_US, wholeUs)
-        val starts = listOf(0.15, 0.5, 0.85).map { ((wholeUs - length) * it).toLong().coerceAtLeast(0) }.distinct()
-        val sample = File(context.cacheDir, "sample-${item.id}-${System.nanoTime()}")
+        val length = minOf(sampleUs, wholeUs)
+        // Long videos change more along the way. With 3 samples a 12-minute film was 56 % off.
+        val samples = Rules.sampleCount(probe.durationMs)
+        val starts = (0 until samples).map { ((wholeUs - length) * (it + 0.5) / samples).toLong().coerceAtLeast(0) }.distinct()
+        // Not in the cache folder: Android empties that when space runs low, also in the middle of work.
+        val sample = File(Encoder.outputDir(context), "sample-${item.id}-${System.nanoTime()}")
+        // Left behind if Android closed the app during an earlier forecast.
+        sample.parentFile?.listFiles { f -> f.name.startsWith("sample-") && f.lastModified() < System.currentTimeMillis() - 3_600_000 }
+            ?.forEach { it.delete() }
         val quick = spec.copy(effort = "fast", crf = Tuning.crf("fast") + spec.crf - Tuning.crf(spec.effort))
         val total = Sizes()
+        val each = mutableListOf<Double>()
         var sampled = 0L
         val began = SystemClock.elapsedRealtime()
         try {
             for (start in starts) {
-                sampled += SoftwareEncoder.section(
+                val frames = SoftwareEncoder.section(
                     context, source, sample, quick, fps.roundToInt().coerceIn(1, 120), start, start + length, probe.hlg,
                 ) {}
+                if (frames == 0) continue
+                val (bytes, count) = total.others to total.keys
+                sampled += frames
                 total.add(sample)
+                each += (total.others - bytes).toDouble() / (frames - (total.keys - count)).coerceAtLeast(1)
             }
         } finally {
             sample.delete()
         }
+        if (sampled == 0L) throw Skip("Part of the video could not be read")
         val millis = SystemClock.elapsedRealtime() - began
         // A short sample starts with a complete picture, which is large. A whole video has one only
         // now and then, so the two kinds are counted apart.
@@ -97,7 +107,7 @@ object Predictor {
         val picture = total.keyBytes / total.keys.coerceAtLeast(1) * sections + average * (frames - sections).coerceAtLeast(0)
         val middle = (picture * Tuning.sizeAgainstFast(spec.effort)).toLong() + sound
         Forecast(
-            range = middle * 8 / 10..middle * 12 / 10,
+            range = Rules.uncertainty(each).let { (middle * (1 - it)).toLong()..(middle * (1 + it)).toLong() },
             seconds = (millis / 1000f * frames / sampled.coerceAtLeast(1) * Tuning.timeAgainstFast(spec.effort)).toLong(),
             bitsPerPixel = picture * 8.0 / (w.toDouble() * h * frames.coerceAtLeast(1)),
             original = item.size,
@@ -139,10 +149,8 @@ object Predictor {
 
 /** Measures how fast this phone runs x265, with a built-in moving test picture. */
 object Benchmark {
-    private val tested = listOf("fast", "medium", "slow", "slower")
-
-    /** Returns the recommended effort. [step] receives the name of the step being measured. */
-    suspend fun run(context: Context, secondsPerStep: Int = 25, step: (String) -> Unit): String = withContext(Dispatchers.Default) {
+    /** [step] receives the name of the step being measured. */
+    suspend fun run(context: Context, secondsPerStep: Int = 25, step: (String) -> Unit) = withContext(Dispatchers.Default) {
         val settings = Settings(context)
         val width = 1920
         val height = 1080
@@ -159,7 +167,7 @@ object Benchmark {
         val detail = IntArray(width * 2) { 90 + random.nextInt(50) + (it / 40 % 2) * 30 }
         val grain = IntArray(1 shl 16) { (random.nextGaussian() * 4).toInt() }
         val line = ByteArray(width)
-        for (effort in tested) {
+        for (effort in EFFORTS) {
             step(effort)
             val handle = X265.open(width, height, 30, effort, settings.crf, 0, 1, 1, 1)
             if (handle == 0L) continue
@@ -185,14 +193,6 @@ object Benchmark {
                 X265.close(handle)
             }
         }
-        recommend(context)
-    }
-
-    /** The most careful effort that still gets through 20 minutes of 60 fps video in a night. */
-    fun recommend(context: Context): String {
-        val settings = Settings(context)
-        val night = Duration.between(settings.plugInTime, settings.wakeTime).seconds.let { if (it <= 0) it + 86_400 else it }
-        return Rules.effortFor(tested.associateWith { settings.speed(it) }, 20 * 60 * 60, night.coerceAtMost(6 * 3600))
     }
 
     /** Seconds needed for [frames] 1080p frames, or null if this effort was never measured. */

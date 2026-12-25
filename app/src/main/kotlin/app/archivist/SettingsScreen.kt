@@ -9,12 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.time.LocalTime
@@ -72,8 +74,7 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                     Text(folder.trimEnd('/'))
                 }
             }
-            Heading("Compression")
-            Text("The picture is kept almost the same as the original, and the app picks how hard to work on it. There is nothing to choose.")
+            if (settings.softwareAtNight || settings.softwareNow) EffortChoice(settings) { changed(it) }
             Heading("Your night")
             TextButton(onClick = { time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false } }) {
                 Text("I usually plug in at ${settings.plugInTime}")
@@ -87,11 +88,6 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                 changed { settings.compressIfIgnored = it }
             }
 
-            if (first) {
-                Heading("Speed of this phone")
-                Text("Optional. It helps pick the highest effort that fits one night.")
-                SpeedTest(settings) { changed(it) }
-            }
             TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
             if (advanced) Advanced(settings) { changed(it) }
 
@@ -115,9 +111,40 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
     }
 }
 
+/** How hard x265 works. The picture target is the same for all of them. */
+@Composable
+private fun EffortChoice(settings: Settings, changed: (() -> Unit) -> Unit) {
+    val context = LocalContext.current
+    Heading("Effort")
+    Text("The picture stays almost the same as the original at every level. More effort takes longer and usually makes a smaller file.")
+    if (settings.softwareAtNight != settings.softwareNow) {
+        val used = if (settings.softwareAtNight) "at night. Compress now uses" else "for Compress now. The night uses"
+        Text("This applies $used the faster video chip, which has no effort levels.", style = MaterialTheme.typography.bodySmall)
+    }
+    EFFORTS.forEach { effort ->
+        val pick = { changed { settings.effort = effort } }
+        Row(
+            Modifier.fillMaxWidth().selectable(effort == settings.effort, role = Role.RadioButton, onClick = pick).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(effort == settings.effort, onClick = null)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (recommended)" else "")
+                val smaller = ((1 - Tuning.sizeAgainstFast(effort)) * 100).roundToInt()
+                // Ten minutes of 1080p at 30 frames per second.
+                val time = Benchmark.seconds(context, effort, 18_000)?.let { "10 minutes of Full HD take about ${duration(it)}" }
+                val size = if (effort == RECOMMENDED_EFFORT) null else "usually about $smaller % smaller than Fast"
+                listOfNotNull(size, time).takeIf { it.isNotEmpty() }?.let {
+                    Text(it.joinToString(". ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    SpeedTest(changed)
+}
+
 @Composable
 private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
-    val context = LocalContext.current
     val engines = listOf(true to "Software (x265)", false to "Hardware (video chip)")
 
     Heading("Encoder at night")
@@ -125,18 +152,6 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
     Heading("Encoder for Compress now")
     Chips(engines, settings.softwareNow) { changed { settings.softwareNow = it } }
 
-    // The video chip has no effort setting, so it is hidden when nothing uses x265.
-    if (settings.softwareAtNight || settings.softwareNow) {
-        Heading("Effort")
-        Text("More effort takes longer and makes a smaller file. The picture stays the same.")
-        val choices = listOf<Pair<String?, String>>(null to "Automatic") + EFFORTS.map { it to it }
-        Chips(choices, settings.effortChoice) { changed { settings.effortChoice = it } }
-        // Ten minutes of 1080p60 is 36 000 frames.
-        val name = settings.effort
-        val seconds = Benchmark.seconds(context, name, 36_000)
-        Text(seconds?.let { "$name: 10 minutes of 1080p60 video takes about ${duration(it)} here." } ?: "Run the speed test to see how long $name takes.")
-        SpeedTest(settings, changed)
-    }
     Heading("Resolution")
     Chips(RESOLUTIONS, settings.shortSide) { changed { settings.shortSide = it } }
     var threshold by remember { mutableFloatStateOf(settings.threshold / 1_000_000f) }
@@ -146,7 +161,7 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
 }
 
 @Composable
-private fun SpeedTest(settings: Settings, changed: (() -> Unit) -> Unit) {
+private fun SpeedTest(changed: (() -> Unit) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var measuring by remember { mutableStateOf<String?>(null) }
@@ -161,7 +176,6 @@ private fun SpeedTest(settings: Settings, changed: (() -> Unit) -> Unit) {
             }
         },
     ) { Text(measuring ?: "Test this phone's speed (about 2 minutes)") }
-    Text("Fits a normal night: ${Benchmark.recommend(context)}")
 }
 
 @Composable

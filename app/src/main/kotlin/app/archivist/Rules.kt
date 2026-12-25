@@ -31,13 +31,30 @@ object Rules {
         return shifted[shifted.size / 2] % (24 * 3600)
     }
 
-    /** The most careful effort that encodes [frames] within [seconds]; "fast" if none does, "medium" if nothing was measured. */
-    fun effortFor(speeds: Map<String, Float>, frames: Int, seconds: Long): String =
-        speeds.entries.lastOrNull { it.value > 0 && frames / it.value <= seconds }?.key
-            ?: if (speeds.values.any { it > 0 }) "fast" else "medium"
-
     fun next(time: LocalTime, now: LocalDateTime): LocalDateTime {
         val today = now.toLocalDate().atTime(time)
         return if (today.isAfter(now)) today else today.plusDays(1)
+    }
+
+    /** How many places of a video are tried for a forecast. */
+    fun sampleCount(durationMs: Long) = (durationMs / 20_000).toInt().coerceIn(5, 20)
+
+    /** How far a forecast may be off, as a share: more when the samples differ a lot from each other. */
+    fun uncertainty(samples: List<Double>): Double {
+        val mean = samples.average()
+        if (samples.size < 2 || mean <= 0) return 0.2
+        val spread = kotlin.math.sqrt(samples.sumOf { (it - mean) * (it - mean) } / (samples.size - 1))
+        return (1.5 * spread / kotlin.math.sqrt(samples.size.toDouble()) / mean).coerceIn(0.1, 0.5)
+    }
+
+    /**
+     * Shorter sections where encoding is slow, so that each takes about four minutes at most:
+     * Android may give only ten minutes at a time, and an unfinished section is lost.
+     */
+    fun sectionUs(usual: Long, speed: Float, probe: Probe, spec: Spec): Long {
+        if (speed <= 0 || probe.fps <= 0) return usual
+        val (w, h) = spec.outputSize(probe.width, probe.height)
+        val secondsPerSecond = probe.fps * (w * h / (1920f * 1080f)) / speed
+        return (240_000_000L / secondsPerSecond).toLong().coerceIn(minOf(2_000_000L, usual), usual)
     }
 }

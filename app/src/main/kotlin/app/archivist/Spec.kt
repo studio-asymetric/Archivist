@@ -1,7 +1,8 @@
 package app.archivist
 
-/** The five steps of the effort slider, as named in HandBrake and x265. */
-val EFFORTS = listOf("fast", "medium", "slow", "slower", "placebo")
+/** The effort scale, as named in HandBrake and x265. */
+val EFFORTS = listOf("fast", "medium", "slow", "slower")
+const val RECOMMENDED_EFFORT = "fast"
 
 /**
  * One picture target for everything; effort only changes how long it takes and how small the file
@@ -11,25 +12,29 @@ val EFFORTS = listOf("fast", "medium", "slow", "slower", "placebo")
 object Tuning {
     /**
      * x265's quality number that reaches the target at this effort. Never shown to the user.
-     * The same number gives a better but larger picture at slow and above, so they get a higher one.
+     * The same number gives a better but larger picture at slower efforts, so they get a higher one.
+     * Measured on 13 videos: at these numbers every effort gives the same picture on average
+     * (SSIM within 0.2 dB, on the better side).
      */
     fun crf(effort: String) = when (effort) {
-        "fast", "medium" -> 24
-        else -> 26
+        "fast" -> 24f
+        "medium" -> 24.5f
+        "slow" -> 26f
+        else -> 26.5f
     }
 
-    /** File size and working time compared with "fast", at the same picture. */
+    /** File size and working time compared with "fast", at the numbers above. */
     fun sizeAgainstFast(effort: String) = when (effort) {
-        "fast", "medium" -> 1f
+        "fast" -> 1f
+        "medium" -> 0.99f
         "slow" -> 0.93f
-        else -> 0.91f
+        else -> 0.865f
     }
 
     fun timeAgainstFast(effort: String) = when (effort) {
         "fast", "medium" -> 1f
         "slow" -> 3f
-        "slower" -> 13f
-        else -> 40f
+        else -> 13f
     }
 
     /** The video chip has no effort setting; this bitrate (for 1080p60) reaches about the same picture. */
@@ -45,7 +50,7 @@ data class Spec(
     val software: Boolean,
     val effort: String,
     /** Quality scale for software: lower is better and larger. */
-    val crf: Int,
+    val crf: Float,
     /** Target for hardware, given for 1080p60 and scaled per video. */
     val hardwareBitrate: Int,
     val shortSide: Int,
@@ -53,7 +58,7 @@ data class Spec(
     fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide"
 
     /** For "try again": one clear step up in quality. */
-    fun better() = copy(crf = (crf - 3).coerceAtLeast(14), hardwareBitrate = hardwareBitrate * 3 / 2)
+    fun better() = copy(crf = (crf - 3).coerceAtLeast(14f), hardwareBitrate = hardwareBitrate * 3 / 2)
 
     /** Output size for a source of the given size: standard short sides only, same proportions, never enlarged. */
     fun outputSize(width: Int, height: Int): Pair<Int, Int> {
@@ -66,7 +71,7 @@ data class Spec(
     companion object {
         fun decode(text: String): Spec {
             val p = text.split(';')
-            return Spec(p[0].toBoolean(), p[1], p[2].toInt(), p[3].toInt(), p[4].toInt())
+            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt())
         }
     }
 }

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.BatteryManager
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -21,6 +22,7 @@ object Scheduler {
     const val PAUSE = "app.archivist.PAUSE"
     const val STOP = "app.archivist.STOP"
     const val DECLINE = "app.archivist.DECLINE"
+    const val CHECK = "app.archivist.CHECK"
     private const val NIGHT_WORK = "night"
     private const val NOW_WORK = "now"
 
@@ -63,16 +65,31 @@ object Scheduler {
     }
 
     /** Android starts the work once the phone is charging and left alone. */
-    fun startNight(context: Context) {
+    fun startNight(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val constraints = Constraints.Builder()
             .setRequiresCharging(true)
             .setRequiresDeviceIdle(true)
             .setRequiresStorageNotLow(true)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
-            NIGHT_WORK, ExistingWorkPolicy.KEEP,
+            NIGHT_WORK, policy,
             OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).build(),
         )
+    }
+
+    /** Looks again in a while whether the night is still moving. */
+    fun checkLater(context: Context) = alarm(context, CHECK, LocalDateTime.now().plusMinutes(45))
+
+    /**
+     * When Android closes the app in the middle of the night it promises to start the work again,
+     * but on a quiet phone that can take until something else happens. Asking anew starts it at once.
+     */
+    fun check(context: Context) {
+        val waiting = WorkManager.getInstance(context).getWorkInfosForUniqueWork(NIGHT_WORK).get().any { !it.state.isFinished }
+        // Plugging in again wakes the work by itself.
+        if (!waiting || !context.getSystemService(BatteryManager::class.java).isCharging) return
+        if (!NightWorker.working) startNight(context, ExistingWorkPolicy.REPLACE)
+        checkLater(context)
     }
 
     /** Pauses the video being compressed; the others carry on. */
@@ -98,7 +115,11 @@ object Scheduler {
         Replacer.purge(context)
         Media.scan(context)
         ChargeWorker.schedule(context)
-        val planned = Store.get(context).get(Status.PLANNED, Status.ENCODING).filter { !it.urgent }
+        val store = Store.get(context)
+        // There may be room by now.
+        store.get(Status.SKIPPED).filter { it.note == Encoder.TRY_AGAIN || it.note?.startsWith(Encoder.NO_SPACE) == true }
+            .forEach { store.save(it.copy(status = Status.PLANNED, note = it.note.takeIf { n -> n == Encoder.TRY_AGAIN }, urgent = false)) }
+        val planned = store.get(Status.PLANNED, Status.ENCODING).filter { !it.urgent }
         if (planned.isNotEmpty()) {
             Notifications.evening(context, planned)
             if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)
@@ -118,6 +139,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     Scheduler.PAUSE -> Scheduler.pause(app)
                     Scheduler.STOP -> Scheduler.stop(app)
                     Scheduler.MORNING -> Notifications.morning(app)
+                    Scheduler.CHECK -> Scheduler.check(app)
                     Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
                     Scheduler.DECLINE -> { Scheduler.stopNight(app); Notifications.cancelEvening(app) }
                     Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->

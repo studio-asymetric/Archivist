@@ -305,6 +305,19 @@ object HardwareEncoder {
 
 /** Joins the sections with the original sound, date, location and rotation. */
 object Joiner {
+    /** Asked before the work starts: hours are not spent on a video whose sound cannot be copied. */
+    fun unsupportedSound(context: Context, source: Uri): String? {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, source, null)
+            extractor.selectFirst("audio/")?.getString(MediaFormat.KEY_MIME)
+                ?.takeIf { it !in Mp4Muxer.SUPPORTED_AUDIO_SAMPLE_MIME_TYPES }
+                ?.let { if (it == MediaFormat.MIMETYPE_AUDIO_MPEG) "MP3" else it.removePrefix("audio/") }
+        } finally {
+            extractor.release()
+        }
+    }
+
     fun join(context: Context, source: Uri, sections: List<File>, target: File) {
         val retriever = MediaMetadataRetriever()
         val extractor = MediaExtractor()

@@ -1,20 +1,27 @@
 package app.archivist
 
 import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 /** A newer version than this one. */
 data class Update(val version: String)
 
 /**
- * Asks GitHub, at most once a day, whether there is a newer release. It sends nothing about the
- * phone or its videos, never downloads or installs anything, and stays silent when it cannot tell.
+ * Asks GitHub, at most once an hour and once a day by itself, whether there is a newer release, and
+ * says so once per version in a notification. It sends nothing about the phone or its videos, never downloads or installs anything, and stays silent when it cannot tell.
  */
 object Updates {
     private const val LATEST = "https://api.github.com/repos/studio-asymetric/Archivist/releases/latest"
-    const val PAGE = "https://github.com/studio-asymetric/Archivist#readme"
 
     /** Releases are tagged v0.1.N, where N counts up and is the app's version code. */
     fun newer(tag: String, mine: Int): Boolean = (tag.substringAfterLast('.').toIntOrNull() ?: 0) > mine
@@ -22,7 +29,9 @@ object Updates {
     /** Blocking: call off the main thread. */
     fun check(context: Context, now: Long = System.currentTimeMillis()): Update? {
         val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
-        if (now - prefs.getLong("asked", 0) >= 86_400_000L) runCatching {
+        // A freshly installed version looks right away.
+        val fresh = prefs.getInt("askedBy", 0) != BuildConfig.VERSION_CODE
+        if (fresh || now - prefs.getLong("asked", 0) >= 3_600_000L) runCatching {
             val connection = URL(LATEST).openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
@@ -30,7 +39,7 @@ object Updates {
             try {
                 // Any answer counts for the day. Without a network, ask again next time.
                 val code = connection.responseCode
-                val edit = prefs.edit().putLong("asked", now)
+                val edit = prefs.edit().putLong("asked", now).putInt("askedBy", BuildConfig.VERSION_CODE)
                 if (code == 200) {
                     val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                     edit.putString("tag", release.getString("tag_name"))
@@ -41,12 +50,34 @@ object Updates {
             }
         }
         val tag = prefs.getString("tag", null) ?: return null
-        if (!newer(tag, BuildConfig.VERSION_CODE) || tag == prefs.getString("dismissed", null)) return null
-        return Update(tag.removePrefix("v"))
+        if (!newer(tag, BuildConfig.VERSION_CODE)) return null
+        val update = Update(tag.removePrefix("v"))
+        if (tag != prefs.getString("notified", null) && Notifications.newVersion(context, update)) {
+            prefs.edit().putString("notified", tag).apply()
+        }
+        return update.takeUnless { tag == prefs.getString("dismissed", null) }
+    }
+
+    /** The page of that release, with the file to install. */
+    fun release(update: Update) = "https://github.com/studio-asymetric/Archivist/releases/tag/v${update.version}"
+
+    /** Looks once a day also when the app is not opened. */
+    fun schedule(context: Context) {
+        val daily = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("updates", ExistingPeriodicWorkPolicy.KEEP, daily)
     }
 
     /** "Later" holds until there is a version newer still. */
     fun dismiss(context: Context, update: Update) {
         context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putString("dismissed", "v${update.version}").apply()
+    }
+}
+
+class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        Updates.check(applicationContext)
+        return Result.success()
     }
 }

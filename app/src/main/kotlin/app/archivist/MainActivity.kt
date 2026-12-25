@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 val dock = !setup && !inside
                 // The app's name belongs to the home screen only.
                 val named = !setup && screen == "home"
-                // Looked up as pages change; GitHub itself is asked at most once a day.
+                // Looked up as pages change; GitHub itself is asked at most once an hour.
                 var update by remember { mutableStateOf<Update?>(null) }
                 LaunchedEffect(screen) { update = withContext(Dispatchers.IO) { Updates.check(app) } }
                 // Not during setup, and not while someone is deciding about videos.
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
                                 exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 },
                             ) {
                                 shown.value?.let {
-                                    UpdateBar(it, backdrop, open = { open(this@MainActivity, Intent.ACTION_VIEW, Updates.PAGE) }) {
+                                    UpdateBar(it, backdrop, open = { open(this@MainActivity, Intent.ACTION_VIEW, Updates.release(it)) }) {
                                         Updates.dismiss(app, it)
                                         update = null
                                     }

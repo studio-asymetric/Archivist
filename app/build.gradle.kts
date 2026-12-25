@@ -1,8 +1,10 @@
 import java.util.Properties
 
 // The number of commits, so that every change makes a newer version.
-val build = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-    .standardOutput.asText.map { it.trim().toInt() }.getOrElse(1)
+// -PbuildNumber pretends to be an older one, to try the update notice.
+val build = providers.gradleProperty("buildNumber").map { it.toInt() }.orNull
+    ?: providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+        .standardOutput.asText.map { it.trim().toInt() }.getOrElse(1)
 
 plugins {
     id("com.android.application")

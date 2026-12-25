@@ -1,5 +1,6 @@
 package app.archivist
 
+import android.net.Uri
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -112,6 +113,26 @@ object Notifications {
                 .build(),
         )
     }
+
+    /** Once per version. False when notifications are off, so it can be said later. */
+    fun newVersion(context: Context, update: Update): Boolean {
+        val manager = manager(context)
+        if (!manager.areNotificationsEnabled()) return false
+        manager.createNotificationChannel(NotificationChannel("news", "New versions", NotificationManager.IMPORTANCE_DEFAULT))
+        val page = Intent(Intent.ACTION_VIEW, Uri.parse(Updates.release(update)))
+        manager.notify(
+            NEWS,
+            builder(context, "news")
+                .setContentTitle("Archivist ${update.version} is ready")
+                .setContentText("Tap to get the new version.")
+                .setContentIntent(PendingIntent.getActivity(context, NEWS, page, PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true)
+                .build(),
+        )
+        return true
+    }
+
+    private const val NEWS = 4
 
     fun cancelEvening(context: Context) = manager(context).cancel(EVENING)
 }

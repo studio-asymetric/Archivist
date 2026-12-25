@@ -153,5 +153,6 @@ class App : Application() {
         }
         Report.lastExit(this)
         Report.sendCrash(this)
+        Updates.schedule(this)
     }
 }

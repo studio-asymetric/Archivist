@@ -75,7 +75,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             ArchivistTheme {
                 var setup by remember { mutableStateOf(!Settings(app).setupDone) }
-                val go = { to: String -> screen = to }
+                // The quality test opens over whatever page asked for it, and closes back to it.
+                var testing by rememberSaveable { mutableStateOf(false) }
+                val go = { to: String -> if (to == "test") testing = true else screen = to }
+                LaunchedEffect(screen) {
+                    if (screen == "test") {
+                        testing = true
+                        screen = "home"
+                    }
+                }
+                if (testing && !setup) QualityTestPage { testing = false }
                 BackHandler(enabled = !setup && screen != "home") {
                     screen = Place.of(screen).screens[0].takeIf { it != screen } ?: "home"
                 }

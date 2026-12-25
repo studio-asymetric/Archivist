@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.runtime.rememberCoroutineScope
 import android.content.Context
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.app.UiModeManager
@@ -94,12 +95,12 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 if (settings.softwareAtNight) {
                     EffortChoice(settings) { changed(it) }
                     Line()
-                    Quality(settings)
+                    Quality(settings) { changed(it) }
                     Line()
                 }
                 HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
                 Line()
-                TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: encoder and resolution") }
+                TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: quality test, encoder and resolution") }
                 if (advanced) Advanced(settings) { changed(it) }
             }
 
@@ -281,6 +282,14 @@ fun HdrToggle(on: Boolean, set: (Boolean) -> Unit) = Column {
 private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
     val engines = listOf(true to "Software (x265)", false to "Hardware (video chip)")
 
+    if (settings.softwareAtNight) {
+        val go = LocalGo.current
+        Heading("Quality by video size")
+        Text("Like HandBrake's RF: a lower number keeps more detail.", style = MaterialTheme.typography.bodySmall)
+        Size.entries.forEach { SizeQuality(settings, it, changed) }
+        OutlinedButton(onClick = { go("test") }) { Text("Test quality on one of your videos") }
+    }
+
     Heading("Encoder at night")
     Chips(engines, settings.softwareAtNight) { changed { settings.softwareAtNight = it } }
 
@@ -288,58 +297,71 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
     Chips(RESOLUTIONS, settings.shortSide) { changed { settings.shortSide = it } }
 }
 
-/** The same number as HandBrake's quality slider, with better picture to the right. */
+/** Three choices that are enough for most; the numbers behind them are under Advanced. */
 @Composable
-private fun Quality(settings: Settings) {
+private fun Quality(settings: Settings, changed: (() -> Unit) -> Unit) {
     val context = LocalContext.current.applicationContext
-    var picked by remember { mutableFloatStateOf(settings.quality.toFloat()) }
-    val rf = picked.roundToInt()
-    Heading("Quality: RF $rf" + if (rf == RECOMMENDED_QUALITY) " (default)" else "")
-    Slider(
-        -picked, { picked = -it },
-        onValueChangeFinished = { fileWork.launch { useQuality(context, picked.roundToInt()) } },
-        valueRange = -QUALITY_RANGE.last.toFloat()..-QUALITY_RANGE.first.toFloat(),
-        steps = QUALITY_RANGE.last - QUALITY_RANGE.first - 1,
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Smaller files", style = MaterialTheme.typography.bodySmall)
-        Text("Better picture", style = MaterialTheme.typography.bodySmall)
+    val scope = rememberCoroutineScope()
+    val chosen = settings.preset
+    Heading("Quality" + if (chosen == null) ": your own" else "")
+    Chips(Preset.entries.map { it to it.label }, chosen) { preset ->
+        scope.launch {
+            withContext(fileWork.coroutineContext) { Size.entries.forEach { useQuality(context, it.usual + preset.step, it) } }
+            changed {}
+        }
     }
     Text(
-        "Works like HandBrake's RF: a lower number keeps more detail. $RECOMMENDED_QUALITY is the default, " +
-            "the same as HandBrake's for HD video, so the copy stays close to what you shot. " +
-            "Each step up saves roughly a tenth more space.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    if (rf != RECOMMENDED_QUALITY) TextButton(onClick = {
-        picked = RECOMMENDED_QUALITY.toFloat()
-        fileWork.launch { useQuality(context, RECOMMENDED_QUALITY) }
-    }) { Text("Back to default") }
-    Text(
-        "Applies from the next video, also ones already waiting. A video already started keeps the quality it began with.",
+        when (chosen) {
+            Preset.SMALL -> "Noticeably smaller files. Fine detail softens a little."
+            Preset.BALANCED -> "The recommended one: the copy stays close to what you shot."
+            Preset.BEST -> "Keeps more detail, and saves less space."
+            null -> "Set one by one under Advanced."
+        },
         style = MaterialTheme.typography.bodySmall,
     )
 }
 
+/** The same numbers as HandBrake's quality slider, one for each size, with better picture to the right. */
+@Composable
+private fun SizeQuality(settings: Settings, size: Size, changed: (() -> Unit) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var picked by remember { mutableFloatStateOf(settings.quality(size).toFloat()) }
+    val rf = picked.roundToInt()
+    Text("${size.label}: RF $rf" + if (rf == size.usual) " (usual)" else "", style = MaterialTheme.typography.bodyMedium)
+    Slider(
+        -picked, { picked = -it },
+        onValueChangeFinished = {
+            scope.launch {
+                withContext(fileWork.coroutineContext) { useQuality(context, picked.roundToInt(), size) }
+                changed {}
+            }
+        },
+        valueRange = -QUALITY_RANGE.last.toFloat()..-QUALITY_RANGE.first.toFloat(),
+        steps = QUALITY_RANGE.last - QUALITY_RANGE.first - 1,
+    )
+}
+
 /**
- * Takes the slider's number to everything not started yet, including videos that were queued with
- * their own choices. A video with finished parts keeps its number, or the parts would be lost.
+ * Takes a new number to the videos of this size that have not been started, including ones queued
+ * with their own choices. A started video keeps its number, or its finished parts would be lost.
  */
-internal fun useQuality(context: Context, quality: Int) {
+internal fun useQuality(context: Context, quality: Int, size: Size = Size.FHD) {
     val settings = Settings(context)
-    val change = quality - settings.quality
+    val change = quality - settings.quality(size)
     if (change == 0) return
-    fun moved(spec: Spec) = spec.copy(crf = (spec.crf + change).coerceAtLeast(14f))
     val store = Store.get(context)
-    val last = settings.nowSpec
     store.get(Status.PLANNED, Status.PAUSED, Status.ENCODING).forEach { item ->
         // Read before the setting changes: this is what a started video is being made with.
         val spec = NightWorker.specFor(context, item)
-        if (item.status == Status.ENCODING || Encoder.parts(context, item) != null) store.save(item.copy(spec = spec.encode()))
-        else if (item.spec != null) store.save(item.copy(spec = moved(spec).encode()))
+        val (w, h) = spec.outputSize(item.width, item.height)
+        if (item.status == Status.ENCODING || Encoder.parts(context, item) != null) {
+            store.save(item.copy(spec = spec.copy(auto = false).encode()))
+        } else if (item.spec != null && Size.of(minOf(w, h)) == size) {
+            store.save(item.copy(spec = spec.copy(crf = (spec.crf + change).coerceAtLeast(14f)).encode()))
+        }
     }
-    settings.quality = quality
-    settings.nowSpec = moved(last)
+    settings.setQuality(size, quality)
 }
 
 @Composable

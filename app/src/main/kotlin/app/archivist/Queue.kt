@@ -337,6 +337,7 @@ fun Queue(review: () -> Unit) {
                         settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
                     }
                     // Part of the title's line of the list, so that dragging below counts as before.
+                    QualityTestRow()
                     if (unchecked.isNotEmpty()) ToCheck(unchecked, review)
                 }
             }

@@ -8,6 +8,18 @@ import java.time.LocalTime
 enum class Range { ORDINARY, HLG, HDR10, UNKEEPABLE }
 
 object Rules {
+    /**
+     * Whether two small grey pictures of the same moment, [side] by [side], show different things.
+     * Compression softens a picture a little everywhere; damage changes it a lot, in all of it or
+     * in one part.
+     */
+    fun looksDifferent(a: IntArray, b: IntArray, side: Int): Boolean {
+        val part = side / 4
+        val sums = IntArray(16)
+        for (i in a.indices) sums[(i / side / part) * 4 + (i % side) / part] += kotlin.math.abs(a[i] - b[i])
+        return sums.sum() / a.size > 20 || sums.max() / (part * part) > 55
+    }
+
     private const val DOLBY_PROFILE_8 = 0x100
 
     /**

@@ -173,8 +173,9 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
         fun specFor(context: Context, item: Item): Spec {
             val settings = Settings(context)
-            return item.spec?.let(Spec::decode)
+            val wanted = item.spec?.let(Spec::decode)
                 ?: if (item.urgent) settings.nowSpec else settings.spec(settings.softwareAtNight)
+            return settings.fit(wanted, item.width, item.height)
         }
 
         /** Remembers how fast this went, also when stopped halfway, to estimate the next one better. */
@@ -236,6 +237,9 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                                 throw Skip("Would save only about ${forecast.savedPercent.coerceAtLeast(0)} %")
                             }
                         }
+                        // From here on it keeps the number it is being made with.
+                        store.byId(item.id)?.takeIf { it.status == Status.ENCODING }
+                            ?.let { store.save(it.copy(spec = spec.copy(auto = false).encode())) }
                         Encoder.compress(context, item, spec) {
                             // Finished sections are skipped at once; the estimate counts from there.
                             // Only in the first moments: moved along for ever, it left nothing to judge the pace by.

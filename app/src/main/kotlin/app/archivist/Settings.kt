@@ -14,13 +14,21 @@ class Settings(context: Context) {
         get() = prefs.getString("effortChoice", null)?.takeIf { it in EFFORTS } ?: RECOMMENDED_EFFORT
         set(v) = prefs.edit().putString("effortChoice", v).apply()
 
-    /** The quality slider, given as the number used at "fast". */
-    var quality: Int
-        get() = prefs.getInt("qualityRf", RECOMMENDED_QUALITY).coerceIn(QUALITY_RANGE)
-        set(v) = prefs.edit().putInt("qualityRf", v).apply()
+    /** The quality number for videos of this size, as used at "fast". */
+    fun quality(size: Size): Int {
+        // The one slider of earlier versions moves every size by as much.
+        val before = size.usual + prefs.getInt("qualityRf", RECOMMENDED_QUALITY) - RECOMMENDED_QUALITY
+        return prefs.getInt("qualityRf_${size.name}", before).coerceIn(QUALITY_RANGE)
+    }
+
+    fun setQuality(size: Size, value: Int) = prefs.edit().putInt("qualityRf_${size.name}", value).apply()
+
+    /** The preset in use, or null when the numbers were set one by one. */
+    val preset: Preset?
+        get() = Preset.entries.firstOrNull { p -> Size.entries.all { quality(it) == it.usual + p.step } }
 
     /** The number for [effort] at the chosen quality: slower efforts keep their distance. */
-    fun crfFor(effort: String) = Tuning.crf(effort) + (quality - RECOMMENDED_QUALITY)
+    fun crfFor(effort: String, size: Size = Size.FHD) = Tuning.crf(effort) + (quality(size) - RECOMMENDED_QUALITY)
 
     /** Follows effort and quality. Only tests override it. */
     var crf: Float
@@ -90,7 +98,15 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("statusPill", true)
         set(v) = prefs.edit().putBoolean("statusPill", v).apply()
 
-    fun spec(software: Boolean) = Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide, hdrToSdr)
+    fun spec(software: Boolean) =
+        Spec(software, effort, crf, Tuning.HARDWARE_BITRATE, shortSide, hdrToSdr, auto = !prefs.contains("quality"))
+
+    /** [spec] with the quality number that goes with a video of this size. */
+    fun fit(spec: Spec, width: Int, height: Int): Spec {
+        if (!spec.auto) return spec
+        val (w, h) = spec.outputSize(width, height)
+        return spec.copy(crf = crfFor(spec.effort, Size.of(minOf(w, h))))
+    }
 
     /** What was picked last for "compress now". */
     var nowSpec: Spec

@@ -118,7 +118,7 @@ fun Preview(
     var warning by remember { mutableStateOf<String?>(null) }
     val risk = warning
     if (risk != null && item != null) {
-        val spec = remember { (item.spec?.let(Spec::decode) ?: Settings(context).nowSpec).copy(anyway = true) }
+        val spec = remember { Settings(context).let { it.fit(item.spec?.let(Spec::decode) ?: it.nowSpec, item.width, item.height) }.copy(anyway = true) }
         // A short sample is really compressed, so the size shown is not a guess from a table.
         val expected by produceState("Working out the size…") {
             value = try {

@@ -1,5 +1,7 @@
 package app.archivist
 
+import android.graphics.Color
+import android.graphics.Bitmap
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -159,6 +161,9 @@ object Encoder {
         try {
             Joiner.join(context, source, sections, partial, ordinary = before.tenBit && spec.sdr)
             check(context, partial, before, spec, item)
+            // Ordinary colours made from HDR look different by design, so there is nothing to compare.
+            suspectMark(partial).delete()
+            if (!spec.sdr && runCatching { damaged(context, source, partial, before.durationMs) }.getOrDefault(false)) suspectMark(partial).createNewFile()
             if (!partial.renameTo(done)) throw Skip("Could not save the result")
         } catch (e: Exception) {
             dir.deleteRecursively()
@@ -207,4 +212,39 @@ object Encoder {
             retriever.release()
         }
     }
+
+    /** Set beside a result in which some moment does not look like the original. */
+    fun suspectMark(output: File) = File(output.path + ".suspect")
+
+    /**
+     * Looks at moments all through both videos, about one in five seconds and at most 24, and says
+     * whether any of them shows something else. A moment the phone cannot read on either side says
+     * nothing.
+     */
+    fun damaged(context: Context, source: Uri, result: File, durationMs: Long): Boolean {
+        fun open(set: (MediaMetadataRetriever) -> Unit) = MediaMetadataRetriever().also(set)
+        val original = open { it.setDataSource(context, source) }
+        val compressed = open { it.setDataSource(result.path) }
+        fun grey(from: MediaMetadataRetriever, us: Long): IntArray? {
+            val frame = from.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, SIDE, SIDE) ?: return null
+            val small = Bitmap.createScaledBitmap(frame, SIDE, SIDE, true)
+            val pixels = IntArray(SIDE * SIDE)
+            small.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE)
+            return IntArray(pixels.size) { i -> pixels[i].let { (Color.red(it) * 3 + Color.green(it) * 6 + Color.blue(it)) / 10 } }
+        }
+        try {
+            val count = (durationMs / 5000).toInt().coerceIn(3, 24)
+            return (0 until count).any { i ->
+                val us = durationMs * 1000 * (2 * i + 1) / (2 * count)
+                val a = grey(original, us) ?: return@any false
+                val b = grey(compressed, us) ?: return@any false
+                Rules.looksDifferent(a, b, SIDE)
+            }
+        } finally {
+            original.release()
+            compressed.release()
+        }
+    }
+
+    private const val SIDE = 32
 }

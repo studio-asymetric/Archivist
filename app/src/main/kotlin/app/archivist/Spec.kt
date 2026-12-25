@@ -9,6 +9,21 @@ const val RECOMMENDED_QUALITY = 22
 val QUALITY_RANGE = 18..28
 
 /**
+ * Sizes of video that each have a quality number of their own: the fewer pixels, the more each one
+ * matters. [usual] lies inside the range HandBrake's documentation long gave for each size.
+ */
+enum class Size(val label: String, val usual: Int) {
+    UHD("4K", 24), FHD("1080p", 22), HD("720p and smaller", 21);
+
+    companion object {
+        fun of(shortSide: Int) = if (shortSide >= 1440) UHD else if (shortSide >= 1000) FHD else HD
+    }
+}
+
+/** The three choices that are enough for most people, as steps away from each size's usual number. */
+enum class Preset(val label: String, val step: Int) { SMALL("Save space", 3), BALANCED("Balanced", 0), BEST("Best quality", -3) }
+
+/**
  * One picture target for everything; effort only changes how long it takes and how small the file
  * gets. The numbers come from measurements: speed on a Pixel 9 (HDR 1080p clip), likeness by SSIM
  * on that clip and six others.
@@ -62,11 +77,13 @@ data class Spec(
     val sdr: Boolean = false,
     /** The user chose to go ahead despite what [Rules.risk] warned about. */
     val anyway: Boolean = false,
+    /** The quality number follows the settings for the size of the video, until work on it starts. */
+    val auto: Boolean = false,
 ) {
-    fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide" + (if (sdr) ";sdr" else "") + if (anyway) ";anyway" else ""
+    fun encode() = "$software;$effort;$crf;$hardwareBitrate;$shortSide" + (if (sdr) ";sdr" else "") + (if (anyway) ";anyway" else "") + if (auto) ";auto" else ""
 
     /** For "try again": one clear step up in quality. */
-    fun better() = copy(crf = (crf - 3).coerceAtLeast(14f), hardwareBitrate = hardwareBitrate * 3 / 2)
+    fun better() = copy(crf = (crf - 3).coerceAtLeast(14f), hardwareBitrate = hardwareBitrate * 3 / 2, auto = false)
 
     /** Output size for a source of the given size: standard short sides only, same proportions, never enlarged. */
     fun outputSize(width: Int, height: Int): Pair<Int, Int> {
@@ -79,7 +96,7 @@ data class Spec(
     companion object {
         fun decode(text: String): Spec {
             val p = text.split(';')
-            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt(), "sdr" in p.drop(5), "anyway" in p.drop(5))
+            return Spec(p[0].toBoolean(), p[1], p[2].toFloat(), p[3].toInt(), p[4].toInt(), "sdr" in p.drop(5), "anyway" in p.drop(5), "auto" in p.drop(5))
         }
     }
 }

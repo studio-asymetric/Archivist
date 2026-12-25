@@ -659,7 +659,7 @@ private suspend fun predictText(context: android.content.Context, video: Video):
         uri = video.uri, name = video.name, size = video.size, modified = video.modified,
         durationMs = video.durationMs, width = video.width, height = video.height, fps = 30f,
     )
-    val forecast = Predictor.predict(context, item, settings.spec(settings.softwareAtNight))
+    val forecast = Predictor.predict(context, item, settings.fit(settings.spec(settings.softwareAtNight), item.width, item.height))
     forecast.describe()
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e

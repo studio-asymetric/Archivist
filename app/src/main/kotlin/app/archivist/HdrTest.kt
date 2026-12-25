@@ -33,7 +33,7 @@ private const val LENGTH_MS = 200L
 private fun folder(context: Context) = File(context.cacheDir, "hdrtest")
 
 /** The key frame at or before [ms]: starting there, nothing has to be decoded only to be thrown away. */
-private fun keyFrameMs(context: Context, source: Uri, ms: Long): Long {
+internal fun keyFrameMs(context: Context, source: Uri, ms: Long): Long {
     val extractor = MediaExtractor()
     return try {
         extractor.setDataSource(context, source, null)

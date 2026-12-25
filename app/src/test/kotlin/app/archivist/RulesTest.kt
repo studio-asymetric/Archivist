@@ -176,4 +176,10 @@ class RulesTest {
         assertTrue(Rules.whyNot(true, 50_000_000, 10_000, 1920, 1080, 16_000_000) == null)
         assertTrue(Rules.whyNot(false, 50_000_000, 10_000, 1920, 1080, 16_000_000) != null)
     }
+
+    @Test fun damage_in_one_part_of_a_picture_is_noticed() {
+        val a = IntArray(32 * 32) { 120 }
+        org.junit.Assert.assertFalse(Rules.looksDifferent(a, IntArray(a.size) { 126 }, 32))
+        org.junit.Assert.assertTrue(Rules.looksDifferent(a, IntArray(a.size) { if (it / 32 < 8 && it % 32 < 8) 0 else 120 }, 32))
+    }
 }

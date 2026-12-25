@@ -46,7 +46,8 @@ fun Review(title: @Composable () -> Unit) {
     val interrupted = items(Status.REPLACING)
     // What the user ticked or unticked. Anything untouched is ticked when its new copy is smaller.
     var choice by remember { mutableStateOf(mapOf<Long, Boolean>()) }
-    fun ticked(item: Item) = choice[item.id] ?: (item.outputSize < item.size)
+    fun suspect(item: Item) = item.output?.let { Encoder.suspectMark(File(it)).exists() } == true
+    fun ticked(item: Item) = choice[item.id] ?: (item.outputSize < item.size && !suspect(item))
     var comparing by remember { mutableStateOf<Item?>(null) }
     var working by remember { mutableStateOf(false) }
     val write = rememberWriteRequest()
@@ -142,6 +143,10 @@ fun Review(title: @Composable () -> Unit) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Column {
                                 Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (suspect(item)) Text(
+                                    "Check this one: a moment in it does not look like the original.",
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                                )
                                 val saving = 100 - item.outputSize * 100 / item.size
                                 Text(
                                     "${size(item.size)} → ${size(item.outputSize)} · $saving % smaller",

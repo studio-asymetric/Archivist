@@ -139,6 +139,23 @@ object Notifications {
 
     fun cancelProgress(context: Context) = manager(context).cancel(WORKING)
 
+    const val TESTING = 6
+    private const val TESTED = 7
+
+    fun testing(context: Context): Notification {
+        manager(context)
+        return builder(context, "work").setContentTitle("Making your quality test").setOngoing(true)
+            .setContentIntent(open(context, "test")).build()
+    }
+
+    fun testReady(context: Context, name: String) = manager(context).notify(
+        TESTED,
+        builder(context, "ask").setContentTitle("Your quality test is ready").setContentText(name)
+            .setContentIntent(open(context, "test")).setAutoCancel(true).build(),
+    )
+
+    fun seenTest(context: Context) = manager(context).cancel(TESTED)
+
     fun result(context: Context, item: Item, text: String) {
         val done = text.startsWith("Ready")
         manager(context).notify(

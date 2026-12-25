@@ -472,17 +472,47 @@ class PipelineTest {
         assertTrue("not a short stretch: ${after.durationMs}", after.durationMs in 30..400)
     }
 
-    @Test fun the_quality_slider_reaches_waiting_videos() {
+    @Test fun a_new_quality_number_reaches_waiting_videos_of_that_size() {
         Media.scan(context, since = 0)
         val settings = Settings(context)
-        settings.quality = 22
         val item = store.get(Status.PLANNED).first()
-        store.save(item.copy(spec = settings.spec(true).copy(crf = 24f).encode()))
-        settings.nowSpec = settings.spec(true).copy(crf = 24f)
-        useQuality(context, 20)
+        val size = Size.of(minOf(item.width, item.height))
+        val before = settings.quality(size)
+        settings.setQuality(size, 22)
+        store.save(item.copy(spec = settings.spec(true).copy(crf = 24f, auto = false).encode()))
+        useQuality(context, 20, size)
         assertEquals(22f, Spec.decode(store.byId(item.id)!!.spec!!).crf)
-        assertEquals(22f, settings.nowSpec.crf)
-        useQuality(context, 22)
+        // One that only follows the settings reads the new number when its turn comes.
+        store.save(item.copy(spec = settings.spec(true).copy(auto = true).encode()))
+        assertEquals(settings.crfFor(settings.effort, size), NightWorker.specFor(context, store.byId(item.id)!!).crf)
+        settings.setQuality(size, before)
+    }
+
+    @Test fun a_quality_test_makes_one_version_for_each_number() = runBlocking {
+        val video = Media.library(context).first { it.uri == this@PipelineTest.video }
+        val seconds = QualityTests.seconds(context, video.uri)
+        assertTrue(seconds.sum() > 0)
+        QualityTests.save(context, QualityTest(
+            video.uri, video.name, video.size, video.durationMs, video.width, video.height, 0,
+            listOf(27, 19), seconds.take(5).sum(),
+        ))
+        try {
+            QualityTests.make(context)
+            val test = QualityTests.current.value!!
+            assertTrue(test.ready)
+            assertTrue("a lower number keeps more", test.made.getValue(19) > test.made.getValue(27))
+            assertTrue(QualityTests.file(context, 19).length() > 0 && QualityTests.file(context, 27).length() > 0)
+        } finally {
+            QualityTests.cancel(context)
+        }
+    }
+
+    @Test fun a_sound_result_is_not_called_damaged() = runBlocking {
+        val review = compressed(software())
+        val source = Media.original(context, review.uri)
+        val length = Media.probe(context, source).durationMs
+        assertTrue(!Encoder.damaged(context, source, File(review.output!!), length))
+        assertTrue(!Encoder.suspectMark(File(review.output!!)).exists())
     }
 
     @Test fun hdr_turns_into_the_right_ordinary_colours() {

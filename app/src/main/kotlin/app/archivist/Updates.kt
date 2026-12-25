@@ -17,8 +17,8 @@ import org.json.JSONObject
 data class Update(val version: String)
 
 /**
- * Asks GitHub, at most once an hour and once a day by itself, whether there is a newer release, and
- * says so once per version in a notification. It sends nothing about the phone or its videos, never downloads or installs anything, and stays silent when it cannot tell.
+ * Asks GitHub, each time the app is opened and once a day by itself, whether there is a newer release,
+ * and says so once per version in a notification. It sends nothing about the phone or its videos, never downloads or installs anything, and stays silent when it cannot tell.
  */
 object Updates {
     private const val LATEST = "https://api.github.com/repos/studio-asymetric/Archivist/releases/latest"
@@ -27,11 +27,11 @@ object Updates {
     fun newer(tag: String, mine: Int): Boolean = (tag.substringAfterLast('.').toIntOrNull() ?: 0) > mine
 
     /** Blocking: call off the main thread. */
-    fun check(context: Context, now: Long = System.currentTimeMillis()): Update? {
+    fun check(context: Context, opened: Boolean = false, now: Long = System.currentTimeMillis()): Update? {
         val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
         // A freshly installed version looks right away.
         val fresh = prefs.getInt("askedBy", 0) != BuildConfig.VERSION_CODE
-        if (fresh || now - prefs.getLong("asked", 0) >= 3_600_000L) runCatching {
+        if (opened || fresh || now - prefs.getLong("asked", 0) >= 3_600_000L) runCatching {
             val connection = URL(LATEST).openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000

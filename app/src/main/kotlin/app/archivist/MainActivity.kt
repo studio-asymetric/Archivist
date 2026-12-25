@@ -74,9 +74,9 @@ class MainActivity : ComponentActivity() {
                 val dock = !setup && !inside
                 // The app's name belongs to the home screen only.
                 val named = !setup && screen == "home"
-                // Looked up as pages change; GitHub itself is asked at most once an hour.
+                // Asked on every opening; a failed check stays silent.
                 var update by remember { mutableStateOf<Update?>(null) }
-                LaunchedEffect(screen) { update = withContext(Dispatchers.IO) { Updates.check(app) } }
+                LaunchedEffect(Phone.returns) { update = withContext(Dispatchers.IO) { Updates.check(app, opened = true) } }
                 // Not during setup, and not while someone is deciding about videos.
                 val notice = update?.takeIf { dock && Place.of(screen) != Place.REVIEW }
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

@@ -61,8 +61,10 @@ class MainActivity : ComponentActivity() {
                 val header = rememberHeaderScroll()
                 LaunchedEffect(screen) { header.show() }
                 val dock = !setup && !inside
+                // The app's name belongs to the home screen only.
+                val named = !setup && screen == "home"
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (dock) HEADER else 0.dp
+                val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (named) HEADER else 0.dp
                 val backdrop = rememberBackdrop()
                 val page = MaterialTheme.colorScheme.background
                 Surface(Modifier.fillMaxSize()) {
@@ -94,7 +96,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Box { Header(header, name = dock) }
+                    Box { Header(header, name = named) }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, backdrop, go) }
                     }

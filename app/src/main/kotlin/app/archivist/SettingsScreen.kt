@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.foundation.clickable
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
@@ -68,36 +69,57 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             if (!readable || !Media.canReadLocation(context)) {
                 Button(onClick = { ask.launch(Media.permissions()) }) { Text("Allow access to videos") }
             }
+            // Grouped by the question each part answers.
+            Group("Which videos")
             Section {
                 WatchedFolders(all, settings.folders) { changed { settings.folders = it } }
+                Line()
+                var threshold by remember { mutableFloatStateOf(settings.threshold / 1_000_000f) }
+                Heading("Only large ones: above ${threshold.roundToInt()} Mbit/s")
+                Slider(threshold, { threshold = it; settings.threshold = it.roundToInt() * 1_000_000 }, valueRange = 5f..40f)
+                Text("For 1080p at 60 frames per second. Other sizes are scaled to match.", style = MaterialTheme.typography.bodySmall)
             }
+
+            Group("How they are compressed")
             Section {
-                if (settings.softwareAtNight) EffortChoice(settings) { changed(it) }
-            }
-            Section {
-                HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
-            }
-            Section {
-                Heading("Your night")
-                TextButton(onClick = { time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false } }) {
-                    Text("I usually plug in at ${settings.plugInTime}")
+                if (settings.softwareAtNight) {
+                    EffortChoice(settings) { changed(it) }
+                    Line()
                 }
-                TextButton(onClick = { time(settings.wakeTime) { settings.wakeTime = it } }) { Text("I wake up at ${settings.wakeTime}") }
-                Toggle("Learn my plug-in time", settings.learnHours) { changed { settings.learnHours = it } }
-                var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
-                Text("Keep originals for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"}")
-                Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
+                HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
+                Line()
+                TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced: encoder and resolution") }
+                if (advanced) Advanced(settings) { changed(it) }
+            }
+
+            Group("When")
+            Section {
+                Value("I usually plug in at", "${settings.plugInTime}") {
+                    time(settings.plugInTime) { settings.plugInTime = it; settings.learnHours = false }
+                }
+                Toggle("Learn this from my charging", settings.learnHours) { changed { settings.learnHours = it } }
+                Line()
+                Value("I wake up at", "${settings.wakeTime}") { time(settings.wakeTime) { settings.wakeTime = it } }
+                Line()
                 Toggle("If I ignore the evening notification, compress anyway", settings.compressIfIgnored) {
                     changed { settings.compressIfIgnored = it }
                 }
-
             }
-            TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
-            if (advanced) Advanced(settings) { changed(it) }
 
-            PhoneSettings()
-            TextButton(onClick = { open(context, Intent.ACTION_VIEW, "https://dontkillmyapp.com") }) {
-                Text("Phone stops apps at night? Help for your brand")
+            Group("Originals")
+            Section {
+                var keep by remember { mutableFloatStateOf(settings.keepOriginalDays.toFloat()) }
+                Heading("Keep for ${keep.roundToInt()} ${if (keep.roundToInt() == 1) "day" else "days"} after replacing")
+                Slider(keep, { keep = it; settings.keepOriginalDays = it.roundToInt() }, valueRange = 0f..30f)
+                Text("Until then you can restore them under Review, History.", style = MaterialTheme.typography.bodySmall)
+            }
+
+            Group("This phone")
+            Section {
+                PhoneSettings()
+                TextButton(onClick = { open(context, Intent.ACTION_VIEW, "https://dontkillmyapp.com") }) {
+                    Text("Phone stops apps at night? Help for your brand")
+                }
             }
             if (first) Button(
                 enabled = readable && settings.folders.isNotEmpty(),
@@ -113,6 +135,27 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             ) { Text("Start using Archivist") }
         }
     }
+}
+
+/** Names the panel below it. */
+@Composable
+private fun Group(text: String) = Text(
+    text, Modifier.padding(start = 4.dp, top = 12.dp), color = MaterialTheme.colorScheme.primary,
+    style = MaterialTheme.typography.titleSmall,
+)
+
+/** Separates two settings on one panel. */
+@Composable
+private fun Line() = HorizontalDivider(Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+/** A setting with its current value on the right; tapping the row changes it. */
+@Composable
+private fun Value(label: String, value: String, change: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = change).padding(vertical = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f))
+    Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
 }
 
 /** One subject of the settings, on its own panel. */
@@ -179,10 +222,6 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
 
     Heading("Resolution")
     Chips(RESOLUTIONS, settings.shortSide) { changed { settings.shortSide = it } }
-    var threshold by remember { mutableFloatStateOf(settings.threshold / 1_000_000f) }
-    Heading("Compress videos above ${threshold.roundToInt()} Mbit/s")
-    Text("For 1080p at 60 frames per second. Other sizes are scaled to match.")
-    Slider(threshold, { threshold = it; settings.threshold = it.roundToInt() * 1_000_000 }, valueRange = 5f..40f)
 }
 
 @Composable

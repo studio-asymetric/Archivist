@@ -55,6 +55,18 @@ class Settings(context: Context) {
     fun expectedSpeed(effort: String, hdr: Boolean): Float =
         Rules.expectedSpeed(effort, hdr, ::speed) { realSpeed(it, hdr) }
 
+    /** When the last night's work finished its latest video. 0 if never. */
+    val nightAt: Long get() = prefs.getLong("nightAt", 0)
+
+    /** How much smaller that night's videos came out, together. */
+    val nightSaved: Long get() = prefs.getLong("nightSaved", 0)
+
+    fun addNightResult(saved: Long, now: Long = System.currentTimeMillis()) {
+        // Videos finished within half a day of each other belong to the same night.
+        val before = if (now - nightAt < 12 * 3_600_000L) nightSaved else 0
+        prefs.edit().putLong("nightAt", now).putLong("nightSaved", before + saved).apply()
+    }
+
     /** Turn HDR videos into ordinary ones. Off, because the extra light is gone for good. */
     var hdrToSdr: Boolean
         get() = prefs.getBoolean("hdrToSdr", false)

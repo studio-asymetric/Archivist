@@ -48,16 +48,14 @@ private val dark = darkColorScheme(
     outline = Color(0xFF4A4260), outlineVariant = Color(0xFF302A3E),
 )
 
+/** Headlines carry the look; everything you read is in the phone's own font. */
 private val type = Typography().run {
     fun androidx.compose.ui.text.TextStyle.own(weight: FontWeight? = null) =
         copy(fontFamily = strichpunkt, fontWeight = weight ?: fontWeight)
-    Typography(
+    copy(
         displayLarge = displayLarge.own(), displayMedium = displayMedium.own(), displaySmall = displaySmall.own(),
         headlineLarge = headlineLarge.own(FontWeight.Medium), headlineMedium = headlineMedium.own(FontWeight.Medium),
-        headlineSmall = headlineSmall.own(FontWeight.Medium),
-        titleLarge = titleLarge.own(FontWeight.Medium), titleMedium = titleMedium.own(FontWeight.SemiBold),
-        titleSmall = titleSmall.own(), bodyLarge = bodyLarge.own(), bodyMedium = bodyMedium.own(), bodySmall = bodySmall.own(),
-        labelLarge = labelLarge.own(FontWeight.SemiBold), labelMedium = labelMedium.own(), labelSmall = labelSmall.own(),
+        headlineSmall = headlineSmall.own(FontWeight.Medium), titleLarge = titleLarge.own(FontWeight.Medium),
     )
 }
 

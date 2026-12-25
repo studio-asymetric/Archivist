@@ -146,10 +146,27 @@ private fun Home(go: (String) -> Unit) {
         if (older > 0) Link("Older videos", "$older could be compressed") { go("older") }
 
         val kept = done.filter { it.backup != null }
+        // Last night's result while it is news, otherwise everything so far.
+        val settings = Settings(context)
+        val lastNight = System.currentTimeMillis() - settings.nightAt < 24 * 3_600_000L
+        val waiting = queue.filter { it.status != Status.PAUSED }
+        val finished = review + done
         Panel {
             Column(Modifier.fillMaxWidth().dots().padding(16.dp)) {
-                Text("Space freed", style = MaterialTheme.typography.titleMedium)
-                Text(size(done.filter { it.backup == null }.sumOf { it.size - it.outputSize }), style = MaterialTheme.typography.displaySmall)
+                Text(if (lastNight) "Saved last night" else "Space freed", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    size(if (lastNight) settings.nightSaved else done.filter { it.backup == null }.sumOf { it.size - it.outputSize }),
+                    style = MaterialTheme.typography.displaySmall,
+                )
+                if (waiting.isNotEmpty()) {
+                    val count = if (waiting.size == 1) "1 video waiting" else "${waiting.size} videos waiting"
+                    // Guessed from what finished videos on this phone came down to; no guess before the first.
+                    val share = finished.takeIf { it.isNotEmpty() }?.let { f -> f.sumOf { it.size - it.outputSize }.toDouble() / f.sumOf { it.size } }
+                    Text(
+                        count + (share?.let { ", about ${size((waiting.sumOf { it.size } * it).toLong())} to save" } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
         if (kept.isNotEmpty()) {

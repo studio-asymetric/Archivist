@@ -205,6 +205,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     reporter.cancel()
                     watcher.cancel()
                     store.save(item.copy(status = Status.REVIEW, output = file.path, outputSize = file.length(), note = null))
+                    if (!item.urgent) Settings(context).addNightResult(item.size - file.length())
                     report(context, item, "Ready to check: ${format(context, item.size)} became ${format(context, file.length())}")
                 }
             } catch (e: CancellationException) {

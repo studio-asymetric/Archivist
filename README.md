@@ -12,7 +12,7 @@ An Android app that shrinks your videos overnight while the phone charges. Nothi
 - Software encoding (x265) with effort and quality controls, or the phone's video chip.
 - Everything stays on the phone. The app has no permission to use the internet.
 
-It has so far been tested only on a virtual phone. Speed, heat, battery use and picture quality on a real phone are not yet known. Try it on copies of videos first.
+It is early software, tested on a virtual phone and a Pixel 9. Try it on copies of videos first.
 
 ## Build
 

@@ -1,3 +1,9 @@
+import java.util.Properties
+
+// The number of commits, so that every change makes a newer version.
+val build = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+    .standardOutput.asText.map { it.trim().toInt() }.getOrElse(1)
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,8 +19,8 @@ android {
         applicationIdSuffix = providers.gradleProperty("idSuffix").orNull
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = build
+        versionName = "0.1.$build"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
@@ -26,7 +32,23 @@ android {
             version = "3.31.6"
         }
     }
-    buildFeatures { compose = true }
+    // The key that signs the version people install, and its password, live outside this repository.
+    // A copy of the project elsewhere signs with that computer's own key instead.
+    val keys = File(System.getProperty("user.home"), "Archivist signing key")
+    val secrets = File(keys, "signing.properties")
+    if (secrets.exists()) {
+        val named = Properties().apply { secrets.inputStream().use(::load) }
+        signingConfigs.create("release") {
+            storeFile = File(keys, "archivist.jks")
+            storePassword = named.getProperty("storePassword")
+            keyAlias = named.getProperty("keyAlias")
+            keyPassword = named.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release { signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug") }
+    }
+    buildFeatures { compose = true; buildConfig = true }
     // Media3 marks its editing tools "unstable": they may change between versions. The tests catch that.
     lint { disable += "UnsafeOptInUsageError" }
     compileOptions {

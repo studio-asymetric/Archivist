@@ -106,7 +106,7 @@ class Settings(context: Context) {
         get() = LocalTime.ofSecondOfDay(prefs.getInt("wake", 7 * 3600).toLong())
         set(v) = prefs.edit().putInt("wake", v.toSecondOfDay()).apply()
 
-    /** Dalibor chose one day. */
+    /** One day unless chosen otherwise. */
     var keepOriginalDays: Int
         get() = prefs.getInt("keepDays", 1)
         set(v) = prefs.edit().putInt("keepDays", v).apply()

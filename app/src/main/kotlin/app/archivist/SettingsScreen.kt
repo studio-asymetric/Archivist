@@ -138,6 +138,11 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                     Text("Phone stops apps at night? Help for your brand")
                 }
             }
+            // The licence asks that people are told what they got.
+            if (!first) Text(
+                "Archivist ${BuildConfig.VERSION_NAME}. Free software (GPL 3) with the x265 encoder. No warranty.",
+                Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
+            )
             if (first) Button(
                 enabled = readable && settings.folders.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),

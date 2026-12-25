@@ -360,7 +360,7 @@ fun Queue(review: () -> Unit) {
                         val tonight = queue.filter { section(it) == Section.TONIGHT && it.status == Status.PLANNED }
                         Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
                         if (settings.softwareAtNight) {
-                            Chips(listOf<Pair<String?, String>>(null to "Usual (${settings.effort.replaceFirstChar { it.uppercase() }})") + EFFORTS.map { it to it }, effort) { picked ->
+                            Chips(listOf<Pair<String?, String>>(null to "Usual (${settings.effort.replaceFirstChar { it.uppercase() }})") + EFFORTS.map { it to it }, effort, Modifier.edgeToEdge(), EDGE) { picked ->
                                 effort = picked
                                 tonight.forEach {
                                     val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = settings.crfFor(e)) }

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,10 +135,13 @@ fun PlayMark(playing: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** A row of choices where one is picked. */
+/**
+ * A row of choices where one is picked. A row that reaches the screen's edges through [modifier]
+ * gets [inset] so that its first and last choice still line up with the page.
+ */
 @Composable
-fun <T> Chips(options: List<Pair<T, String>>, chosen: T?, pick: (T) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun <T> Chips(options: List<Pair<T, String>>, chosen: T?, modifier: Modifier = Modifier, inset: Dp = 0.dp, pick: (T) -> Unit) {
+    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (value, label) -> FilterChip(value == chosen, { pick(value) }, { Text(label) }) }
     }
 }

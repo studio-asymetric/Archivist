@@ -198,7 +198,10 @@ private fun Movement(modifier: Modifier, seed: Float) {
     val shader = remember { RuntimeShader(MOVEMENT) }
     val brush = remember { ShaderBrush(shader) }
     val time by clock()
+    // The motion lines are dark on the light background and white on the dark one.
+    val lines = if (isSystemInDarkTheme()) Color.White else Color(0xFF1C0E4A)
     Canvas(modifier) {
+        shader.setFloatUniform("lines", lines.red, lines.green, lines.blue)
         shader.setFloatUniform("size", size.width, size.height)
         shader.setFloatUniform("time", time + seed * 0.7f)
         shader.setFloatUniform("seed", seed)
@@ -211,6 +214,7 @@ private fun Movement(modifier: Modifier, seed: Float) {
 private const val MOVEMENT = """
 uniform float2 size;
 uniform float time, seed, cell;
+uniform float3 lines;
 
 float seg(float2 p, float2 a, float2 b) {
     float2 pa = p - a, ba = b - a;
@@ -246,13 +250,19 @@ half4 main(float2 at) {
     float2 from = 0.5 - way * 0.32 * lit, to = 0.5 + way * 0.32 * lit;
     float seen = smoothstep(0.0, 0.5, lit);
     float stroke = min(seg(f, from, to), length(f - to) - 0.035);
-    // White, on a faint shadow so it reads on the pale parts of the background too.
-    shade = max(shade, (1.0 - smoothstep(0.03, 0.14, stroke)) * seen * 0.4);
-    ink = max(ink, (1.0 - smoothstep(0.02, 0.055, stroke)) * seen * 0.9);
+    float line = (1.0 - smoothstep(0.02, 0.055, stroke)) * seen * 0.85;
+    // White lines and dots sit on a faint shadow, so they read on the pale parts of the background.
+    float white = step(0.5, lines.r);
+    shade = max(shade, (1.0 - smoothstep(0.03, 0.14, stroke)) * seen * 0.4 * white);
 
-    float3 purple = float3(0.22, 0.06, 0.55);
-    float alpha = ink + shade * (1.0 - ink);
-    return half4(float3(ink) + purple * shade * (1.0 - ink), alpha);
+    // Shadow, then the lines on it, then the dots.
+    float3 col = float3(0.22, 0.06, 0.55) * shade;
+    float alpha = shade;
+    col = lines * line + col * (1.0 - line);
+    alpha = line + alpha * (1.0 - line);
+    col = float3(ink) + col * (1.0 - ink);
+    alpha = ink + alpha * (1.0 - ink);
+    return half4(col, alpha);
 }
 """
 

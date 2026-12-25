@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Box { Header(header, name = named) }
+                    Box { Header(header, name = named, backdrop = backdrop) }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         AnimatedVisibility(dock, enter = slideInVertically { it }, exit = slideOutVertically { it }) { Dock(screen, backdrop, go) }
                     }

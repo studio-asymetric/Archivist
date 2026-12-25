@@ -90,6 +90,7 @@ fun Inspect(id: Long, close: () -> Unit) {
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    if (active != null && !finished && active.secondsLeft(now) == null) Calculating()
                     LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
                     if (!finished) {
                         if (have != null && have.files.isNotEmpty()) {

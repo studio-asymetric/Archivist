@@ -154,3 +154,10 @@ fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.
 
 fun open(context: android.content.Context, action: String, data: String): Boolean =
     runCatching { context.startActivity(Intent(action, Uri.parse(data))) }.isSuccess
+
+/** Says that the time left is not known yet, and visibly works on it. */
+@Composable
+fun Calculating() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+    Text("Calculating time left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}

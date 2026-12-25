@@ -101,7 +101,8 @@ object Notifications {
         val builder = builder(context, "work")
             // The picture at the place in the video the work has got to.
             .setLargeIcon(frame(context, video, running))
-            .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()))
+            .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()) +
+                    if (running.secondsLeft(System.currentTimeMillis()) == null) ", calculating time left" else "")
             .setContentText(listOfNotNull(running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" }).joinToString(" · "))
             .addAction(action(context, "Pause", Scheduler.broadcast(context, Scheduler.PAUSE)))
         // Asked for right now: it can also be left to the night instead.

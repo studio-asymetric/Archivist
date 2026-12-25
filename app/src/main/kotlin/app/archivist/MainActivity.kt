@@ -323,6 +323,7 @@ private fun Status() {
                         LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
                     } else if (state == "working" && shownActive != null) {
                         Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + shownActive.describe(now), style = MaterialTheme.typography.titleMedium)
+                        if (shownActive.secondsLeft(now) == null) Calculating()
                         Text(shownActive.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val progress by animateFloatAsState(shownActive.done, tween(900, easing = LinearEasing), label = "progress")
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())

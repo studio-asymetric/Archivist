@@ -39,7 +39,7 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
     }
 
     fun describe(now: Long): String =
-        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: ", working out the time left")
+        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
 }
 
 data class Finished(val id: Long, val at: Long) {

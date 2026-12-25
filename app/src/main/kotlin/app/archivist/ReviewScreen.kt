@@ -1,5 +1,10 @@
 package app.archivist
 
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
+import android.media.MediaMetadataRetriever
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
@@ -152,6 +157,7 @@ fun Review(title: @Composable () -> Unit) {
                                     "${size(item.size)} → ${size(item.outputSize)} · $saving % smaller",
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Resized(item)
                                 item.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                             }
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -192,6 +198,24 @@ fun Review(title: @Composable () -> Unit) {
             }
         }
     }
+}
+
+/** Says so when the smaller one also has fewer pixels. Read from the files themselves. */
+@Composable
+private fun Resized(item: Item) {
+    val after by produceState(0, item.output) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                MediaMetadataRetriever().use {
+                    it.setDataSource(item.output)
+                    fun read(key: Int) = it.extractMetadata(key)!!.toInt()
+                    minOf(read(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), read(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
+                }
+            }.getOrDefault(0)
+        }
+    }
+    val before = minOf(item.width, item.height)
+    if (after > 0 && before - after > 2) Text("Resolution ${before}p → ${after}p", style = MaterialTheme.typography.bodyMedium)
 }
 
 /** Both versions play in step, on top of each other. Hold to see the original, pinch to zoom. */

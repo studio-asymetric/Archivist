@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,12 +81,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Phone.returns) { update = withContext(Dispatchers.IO) { Updates.check(app, opened = true) } }
                 // Not during setup, and not while someone is deciding about videos.
                 val notice = update?.takeIf { dock && Place.of(screen) != Place.REVIEW }
+                var panelHeight by remember { mutableStateOf(0.dp) }
+                val density = LocalDensity.current
                 val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (named) HEADER else 0.dp
                 val backdrop = rememberBackdrop()
                 val page = MaterialTheme.colorScheme.background
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom + (if (notice != null) BAR_SPACE else 0.dp) else 0.dp, LocalTopSpace provides top) {
+                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom + (if (notice != null) panelHeight else 0.dp) else 0.dp, LocalTopSpace provides top) {
                         Column(
                             Modifier.fillMaxSize().backdrop(backdrop, page).padding(bottom = if (dock) 0.dp else bottom).imePadding()
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -134,7 +138,8 @@ class MainActivity : ComponentActivity() {
                                 exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 },
                             ) {
                                 shown.value?.let {
-                                    UpdateBar(it, backdrop, open = { open(this@MainActivity, Intent.ACTION_VIEW, Updates.release(it)) }) {
+                                    val measured = Modifier.onSizeChanged { size -> panelHeight = with(density) { size.height.toDp() } }
+                                    UpdatePanel(it, backdrop, measured, download = { open(this@MainActivity, Intent.ACTION_VIEW, Updates.download(it)) }) {
                                         Updates.dismiss(app, it)
                                         update = null
                                     }

@@ -74,6 +74,14 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
             Section {
                 WatchedFolders(all, settings.folders) { changed { settings.folders = it } }
                 Line()
+                Toggle("Only new videos, from the day Archivist was installed", settings.onlyNew) { changed { settings.onlyNew = it } }
+                if (settings.onlyNew) {
+                    Toggle("When there is nothing new, work back through older ones", settings.olderWhenQuiet) {
+                        changed { settings.olderWhenQuiet = it }
+                    }
+                    Text("Newest first, and it waits while 20 results are unchecked.", style = MaterialTheme.typography.bodySmall)
+                }
+                Line()
                 var threshold by remember { mutableFloatStateOf(settings.threshold / 1_000_000f) }
                 Heading("Only large ones: above ${threshold.roundToInt()} Mbit/s")
                 Slider(threshold, { threshold = it; settings.threshold = it.roundToInt() * 1_000_000 }, valueRange = 5f..40f)
@@ -173,7 +181,7 @@ fun SettingsScreen(first: Boolean, done: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 onClick = {
                     // Only videos from now on go into the automatic round; older ones are offered separately.
-                    settings.since = System.currentTimeMillis() / 1000
+                    settings.since = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
                     settings.keepOriginalDays = settings.keepOriginalDays
                     settings.setupDone = true
                     Scheduler.scheduleEvening(context)

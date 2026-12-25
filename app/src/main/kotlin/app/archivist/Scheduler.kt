@@ -20,7 +20,8 @@ object Scheduler {
     const val MORNING = "app.archivist.MORNING"
     const val APPROVE = "app.archivist.APPROVE"
     const val PAUSE = "app.archivist.PAUSE"
-    const val STOP = "app.archivist.STOP"
+    const val RESUME = "app.archivist.RESUME"
+    const val FINISH = "app.archivist.FINISH"
     const val DECLINE = "app.archivist.DECLINE"
     const val CHECK = "app.archivist.CHECK"
     private const val NIGHT_WORK = "night"
@@ -32,6 +33,12 @@ object Scheduler {
             NOW_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<NightWorker>().setInputData(workDataOf(NightWorker.URGENT to true)).build(),
         )
+    }
+
+    /** Starts "compress now" again if videos wait for it and nothing is working on them. Blocking. */
+    fun ensureNow(context: Context) {
+        val running = WorkManager.getInstance(context).getWorkInfosForUniqueWork(NOW_WORK).get().any { !it.state.isFinished }
+        if (!running) startNow(context)
     }
 
     fun broadcast(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
@@ -93,19 +100,45 @@ object Scheduler {
         checkLater(context)
     }
 
-    /** Pauses the video being compressed; the others carry on. */
+    /** Pauses all compressing. Finished parts are kept, and [resume] carries on from them. */
     fun pause(context: Context) {
         val store = Store.get(context)
-        store.get(Status.ENCODING).forEach { store.save(it.copy(status = Status.PAUSED)) }
-    }
-
-    /** Stops everything for now. "Compress now" videos wait in the queue until resumed. */
-    fun stop(context: Context) {
-        val store = Store.get(context)
-        store.get(Status.PLANNED, Status.ENCODING).filter { it.urgent }.forEach { store.save(it.copy(status = Status.PAUSED)) }
+        val waiting = store.get(Status.PLANNED, Status.ENCODING)
+        Settings(context).held = waiting.map { it.id.toString() }.toSet()
+        waiting.forEach { store.save(it.copy(status = Status.PAUSED)) }
         stopNight(context)
         WorkManager.getInstance(context).cancelUniqueWork(NOW_WORK)
         Notifications.cancelProgress(context)
+        if (waiting.isNotEmpty()) Notifications.paused(context, waiting.size, waiting.any { it.urgent })
+    }
+
+    /** True while something [pause] stopped is still waiting. */
+    fun paused(context: Context): Boolean {
+        val store = Store.get(context)
+        return Settings(context).held.any { store.byId(it.toLong())?.status == Status.PAUSED }
+    }
+
+    fun resume(context: Context) {
+        val store = Store.get(context)
+        val settings = Settings(context)
+        val held = settings.held.mapNotNull { store.byId(it.toLong()) }.filter { it.status == Status.PAUSED }
+        held.forEach { store.save(it.copy(status = Status.PLANNED)) }
+        settings.held = emptySet()
+        Notifications.cancelPaused(context)
+        if (held.any { it.urgent }) startNow(context)
+        if (held.any { !it.urgent }) startNight(context)
+    }
+
+    /** Moves "compress now" videos into the night, with the same settings, so finished parts count. */
+    fun finishTonight(context: Context) {
+        val store = Store.get(context)
+        val moved = store.get(Status.PLANNED, Status.ENCODING, Status.PAUSED).filter { it.urgent }
+        WorkManager.getInstance(context).cancelUniqueWork(NOW_WORK)
+        moved.forEach { store.save(it.copy(urgent = false, status = Status.PLANNED, spec = NightWorker.specFor(context, it).encode())) }
+        Settings(context).held = emptySet()
+        Notifications.cancelPaused(context)
+        Notifications.cancelProgress(context)
+        if (moved.isNotEmpty()) startNight(context)
     }
 
     fun stopNight(context: Context) {
@@ -121,7 +154,9 @@ object Scheduler {
         // There may be room by now.
         store.get(Status.SKIPPED).filter { it.note == Encoder.TRY_AGAIN || it.note?.startsWith(Encoder.NO_SPACE) == true }
             .forEach { store.save(it.copy(status = Status.PLANNED, note = it.note.takeIf { n -> n == Encoder.TRY_AGAIN }, urgent = false)) }
-        val planned = store.get(Status.PLANNED, Status.ENCODING).filter { !it.urgent }
+        var planned = store.get(Status.PLANNED, Status.ENCODING).filter { !it.urgent }
+        // Nothing new today: start on the older ones, so there is a night's work to announce.
+        if (planned.isEmpty() && Media.older(context)) planned = store.get(Status.PLANNED).filter { !it.urgent }
         if (planned.isNotEmpty()) {
             Notifications.evening(context, planned)
             if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)
@@ -139,7 +174,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     Scheduler.EVENING -> Scheduler.evening(app)
                     Scheduler.PAUSE -> Scheduler.pause(app)
-                    Scheduler.STOP -> Scheduler.stop(app)
+                    Scheduler.RESUME -> Scheduler.resume(app)
+                    Scheduler.FINISH -> Scheduler.finishTonight(app)
                     Scheduler.MORNING -> Notifications.morning(app)
                     Scheduler.CHECK -> Scheduler.check(app)
                     Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }

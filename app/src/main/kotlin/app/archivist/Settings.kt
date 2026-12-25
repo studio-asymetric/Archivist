@@ -121,6 +121,21 @@ class Settings(context: Context) {
         get() = prefs.getLong("since", 0)
         set(v) = prefs.edit().putLong("since", v).apply()
 
+    /** Automatic compression leaves alone what was there before Archivist. */
+    var onlyNew: Boolean
+        get() = prefs.getBoolean("onlyNew", true)
+        set(v) = prefs.edit().putBoolean("onlyNew", v).apply()
+
+    /** With nothing new to do at night, go back through the older videos, newest first. */
+    var olderWhenQuiet: Boolean
+        get() = prefs.getBoolean("olderWhenQuiet", true)
+        set(v) = prefs.edit().putBoolean("olderWhenQuiet", v).apply()
+
+    /** What the notification's Pause stopped, by id. */
+    var held: Set<String>
+        get() = prefs.getStringSet("held", emptySet())!!.toSet()
+        set(v) = prefs.edit().putStringSet("held", v).apply()
+
     var sendCrashes: Boolean
         get() = prefs.getBoolean("sendCrashes", true)
         set(v) = prefs.edit().putBoolean("sendCrashes", v).apply()

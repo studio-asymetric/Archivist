@@ -10,7 +10,7 @@
 
 1. On your phone, open this page and tap **Download for Android**. On the releases page, the file you want is **archivist.apk**.
 2. Open the downloaded file. If Android says your browser may not install apps, tap **Settings**, allow it, and go back.
-3. Tap **Install**. If Google Play Protect warns about an unknown app, choose to install anyway.
+3. Tap **Install**. Android will ask to scan the app: tap **Scan**, then **Install**. (It asks because the app is not from Google Play.)
 4. Open Archivist, allow access to videos and add your camera folder.
 
 **Start with copies of a few videos,** not your whole library. This is early software.
@@ -55,6 +55,8 @@ flowchart LR
 - **Looks the same to other apps.** Name, folder, date, location and HDR are kept.
 - **Choose the effort.** Software encoding (x265) from Fast to Slower, or the phone's video chip.
 - **Private.** Videos never leave the phone. The app goes online only to check for a new version and to send reports.
+- **Pause means pause.** The notification stops all compressing and keeps finished parts; resume, or leave it to the night.
+- **No pile of old videos.** Automatic compression starts with videos from the day you install. On quiet nights it works back through older ones, newest first; you can switch that off.
 - **Set up for the night.** Shows what your phone still has to allow so work is not stopped, and takes you there.
 - **Reports.** **Send report** in Settings shows you what goes before you press Send. After a crash, a report is sent by itself; you can switch that off during setup. Neither has videos, file names or places.
 

@@ -12,6 +12,7 @@ class RulesTest {
         assertTrue(Updates.newer("v0.1.40", 31))
         assertFalse(Updates.newer("v0.1.31", 31))
         assertFalse(Updates.newer("something else", 31))
+        assertEquals(listOf("A panel", "A button"), Updates.news("What is new:\n- A panel\n- A button\n\nDownload archivist.apk."))
     }
 
     @Test fun dalibors_phone_footage_is_picked_up() =

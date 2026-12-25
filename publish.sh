@@ -32,5 +32,5 @@ last=$(gh release list --limit 1 --json tagName -q '.[0].tagName // ""')
 news=$([ -n "$last" ] && git log --no-merges --format='- %s' "$last..HEAD" || echo "- First version")
 gh release create "v$version" "$out/archivist.apk" "$out/archivist-source.zip" \
   --target "$(git rev-parse HEAD)" --title "Archivist $version" \
-  --notes "$(printf '**To install, download archivist.apk** (the other files are the source code). Needs Android 11 or newer.\n\nWhat is new:\n%s\n' "${NEWS:-$news}")"
+  --notes "$(printf '**To install, download archivist.apk** (the other files are the source code). Needs Android 11 or newer. Android will ask to scan the app: tap Scan, then Install.\n\nWhat is new:\n%s\n' "${NEWS:-$news}")"
 echo "Published $version"

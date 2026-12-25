@@ -1,6 +1,9 @@
 package app.archivist
 
 import android.os.Build
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.animateColorAsState
@@ -81,24 +84,39 @@ fun Dock(screen: String, backdrop: Backdrop, go: (String) -> Unit) {
     }
 }
 
-/** Room the update bar takes above the dock. */
-val BAR_SPACE = 60.dp
-
-/** A small pill above the dock that says a newer version is out. It waits to be asked. */
+/**
+ * A panel above the dock, in its style, that says a newer version is out and what it brings.
+ * It covers nothing for good: pages leave room for it, and "Later" puts it away.
+ */
 @Composable
-fun UpdateBar(update: Update, backdrop: Backdrop, open: () -> Unit, later: () -> Unit) {
+fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, download: () -> Unit, later: () -> Unit) {
     val colours = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(28.dp)
     Surface(
-        Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 384.dp).fillMaxWidth().height(52.dp)
-            .shadow(10.dp, CircleShape).clip(CircleShape).frosted(backdrop),
-        shape = CircleShape,
-        color = colours.surfaceContainerLowest.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.72f else 1f),
+        modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 384.dp).fillMaxWidth()
+            .shadow(10.dp, shape).clip(shape).frosted(backdrop),
+        shape = shape,
+        color = colours.surfaceContainerLowest.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.86f else 1f),
         border = BorderStroke(1.dp, colours.outlineVariant.copy(alpha = 0.6f)),
     ) {
-        Row(Modifier.padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Version ${update.version} is ready", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-            TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
-            Button(onClick = open) { Text("Update") }
+        Column {
+            // The same moving field as while compressing.
+            Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+                WorkingField(Modifier.matchParentSize())
+                WorkingDots()
+            }
+            Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Version ${update.version} is ready", style = MaterialTheme.typography.titleMedium)
+                if (update.news.isNotEmpty()) {
+                    Column(Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        update.news.forEach { Text("•  $it", style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
+                    Button(onClick = download) { Text("Download") }
+                }
+            }
         }
     }
 }

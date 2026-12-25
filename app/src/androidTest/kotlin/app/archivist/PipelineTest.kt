@@ -126,6 +126,33 @@ class PipelineTest {
         )!!.use { assertEquals("not listed among videos", 0, it.count) }
     }
 
+    @Test fun older_videos_come_one_at_a_time_and_only_when_wanted() {
+        val later = System.currentTimeMillis() / 1000 + 3600
+        store.get(*Status.entries.toTypedArray()).forEach(store::delete)
+        Media.scan(context, since = later)
+        assertTrue(store.get(Status.PLANNED).isEmpty())
+        Settings(context).olderWhenQuiet = false
+        assertFalse(Media.older(context, before = later))
+        Settings(context).olderWhenQuiet = true
+        assertTrue(Media.older(context, before = later))
+        assertEquals(1, store.get(Status.PLANNED).size)
+    }
+
+    @Test fun a_paused_job_can_be_left_to_the_night() {
+        Media.scan(context, since = 0)
+        val item = store.get(Status.PLANNED).single()
+        store.save(item.copy(urgent = true))
+        Scheduler.pause(context)
+        assertEquals(Status.PAUSED, store.byId(item.id)!!.status)
+        assertFalse(Media.older(context, before = Long.MAX_VALUE))
+        Scheduler.finishTonight(context)
+        val moved = store.byId(item.id)!!
+        assertFalse(moved.urgent)
+        assertEquals(Status.PLANNED, moved.status)
+        assertTrue(moved.spec != null)
+        Scheduler.stopNight(context)
+    }
+
     /** The report says nothing about which videos there are, and stays within the server's limits. */
     @Test fun the_report_holds_no_names_or_places() {
         Report.error(context, "Could not compress", java.io.FileNotFoundException("/storage/emulated/0/DCIM/holiday.mp4 (denied)"))

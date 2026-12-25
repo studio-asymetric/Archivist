@@ -13,8 +13,8 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-/** A newer version than this one. */
-data class Update(val version: String)
+/** A newer version than this one, and what it brings. */
+data class Update(val version: String, val news: List<String> = emptyList())
 
 /**
  * Asks GitHub, each time the app is opened and once a day by itself, whether there is a newer release,
@@ -25,6 +25,9 @@ object Updates {
 
     /** Releases are tagged v0.1.N, where N counts up and is the app's version code. */
     fun newer(tag: String, mine: Int): Boolean = (tag.substringAfterLast('.').toIntOrNull() ?: 0) > mine
+
+    /** The lines of the release notes that start with "- ". */
+    fun news(notes: String): List<String> = notes.lines().map { it.trim() }.filter { it.startsWith("- ") }.map { it.drop(2) }.take(8)
 
     /** Blocking: call off the main thread. */
     fun check(context: Context, opened: Boolean = false, now: Long = System.currentTimeMillis()): Update? {
@@ -42,7 +45,7 @@ object Updates {
                 val edit = prefs.edit().putLong("asked", now).putInt("askedBy", BuildConfig.VERSION_CODE)
                 if (code == 200) {
                     val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    edit.putString("tag", release.getString("tag_name"))
+                    edit.putString("tag", release.getString("tag_name")).putString("notes", release.optString("body"))
                 }
                 edit.apply()
             } finally {
@@ -51,12 +54,15 @@ object Updates {
         }
         val tag = prefs.getString("tag", null) ?: return null
         if (!newer(tag, BuildConfig.VERSION_CODE)) return null
-        val update = Update(tag.removePrefix("v"))
+        val update = Update(tag.removePrefix("v"), news(prefs.getString("notes", "")!!))
         if (tag != prefs.getString("notified", null) && Notifications.newVersion(context, update)) {
             prefs.edit().putString("notified", tag).apply()
         }
         return update.takeUnless { tag == prefs.getString("dismissed", null) }
     }
+
+    /** The new app file itself; the browser downloads it and Android offers to install it. */
+    fun download(update: Update) = "https://github.com/studio-asymetric/Archivist/releases/download/v${update.version}/archivist.apk"
 
     /** The page of that release, with the file to install. */
     fun release(update: Update) = "https://github.com/studio-asymetric/Archivist/releases/tag/v${update.version}"

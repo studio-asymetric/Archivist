@@ -73,6 +73,21 @@ object Notifications {
         )
     }
 
+    /** [now] when videos the user wanted right away are among them, which can be left to the night. */
+    fun paused(context: Context, count: Int, now: Boolean) {
+        val builder = builder(context, "work")
+                .setContentTitle("Paused")
+                .setContentText("${plural(count)} waiting. Finished parts are kept.")
+                .addAction(action(context, "Resume", Scheduler.broadcast(context, Scheduler.RESUME)))
+                .setContentIntent(open(context, "queue"))
+        if (now) builder.addAction(action(context, "Finish tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
+        manager(context).notify(PAUSED, builder.build())
+    }
+
+    fun cancelPaused(context: Context) = manager(context).cancel(PAUSED)
+
+    private const val PAUSED = 5
+
     fun working(context: Context, text: String): Notification {
         manager(context)
         return builder(context, "work").setContentTitle("Compressing videos").setContentText(text).setOngoing(true).build()
@@ -85,7 +100,6 @@ object Notifications {
             .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()))
             .setContentText(listOfNotNull(running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" }).joinToString(" · "))
             .addAction(action(context, "Pause", Scheduler.broadcast(context, Scheduler.PAUSE)))
-            .addAction(action(context, "Stop", Scheduler.broadcast(context, Scheduler.STOP)))
             .setProgress(100, (running.done * 100).toInt(), false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -60,12 +60,26 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         var pickedUp = false
         try {
             coroutineScope {
+                var outOfSpace = false
                 val work = launch {
                     while (true) {
                         val queue = store.get(Status.ENCODING, Status.PLANNED).filter { !urgentOnly || it.urgent }
-                        val item = queue.firstOrNull() ?: break
+                        val item = queue.firstOrNull()
+                        if (item == null) {
+                            // A quiet night: time for one from before, if wanted.
+                            if (!urgentOnly && !outOfSpace && Media.older(context)) continue
+                            break
+                        }
+                        // "Compress now" videos finish first, under their own work, which picking
+                        // the phone up does not stop. The night queue starts after them.
+                        if (!urgentOnly && queue.any { it.urgent }) {
+                            Scheduler.ensureNow(context)
+                            delay(10_000)
+                            continue
+                        }
                         showProgress(item.name + if (queue.size > 1) " (${queue.size - 1} more)" else "")
                         compressOne(context, store, item)
+                        if (store.byId(item.id)?.note?.startsWith(Encoder.NO_SPACE) == true) outOfSpace = true
                     }
                 }
                 // In long-running mode Android itself does not stop the work when the phone is picked up.

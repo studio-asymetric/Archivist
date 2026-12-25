@@ -153,6 +153,10 @@ fun Queue(back: () -> Unit) {
                 }
             }
         }
+        if (queue.any { it.urgent && it.status in setOf(Status.PLANNED, Status.ENCODING, Status.PAUSED) }) {
+            OutlinedButton(onClick = { Scheduler.finishTonight(context) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Finish tonight") }
+            Text("Moves the \"compress now\" videos to the night. Finished parts are kept.", style = MaterialTheme.typography.bodySmall)
+        }
         if (tonight.isNotEmpty()) {
             Heading("Tonight")
             Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.")

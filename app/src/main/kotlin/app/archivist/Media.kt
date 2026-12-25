@@ -53,11 +53,34 @@ object Media {
         // Only videos have their location hidden; a kept original is read as it is.
         if ("video" in uri.pathSegments && canReadLocation(context)) MediaStore.setRequireOriginal(uri) else uri
 
+    /** Older videos stop being added while this many results wait to be checked. */
+    private const val ENOUGH_WAITING = 20
+
     /** Looks for new videos above the threshold and adds them to the plan. */
-    fun scan(context: Context, since: Long = Settings(context).since) {
+    fun scan(context: Context, since: Long = Settings(context).let { if (it.onlyNew) it.since else 0 }) {
+        add(context, since, Long.MAX_VALUE, Int.MAX_VALUE)
+    }
+
+    /**
+     * Adds the newest not yet seen video from before Archivist was set up, if that is wanted.
+     * False when there is nothing to add.
+     */
+    fun older(context: Context, before: Long = Settings(context).since): Boolean {
+        val settings = Settings(context)
+        if (!settings.onlyNew || !settings.olderWhenQuiet) return false
+        // Pause means pause: nothing else takes the paused videos' place.
+        if (Scheduler.paused(context)) return false
+        // Unchecked results take up space, so the pile is not allowed to grow without end.
+        if (Store.get(context).get(Status.REVIEW).size >= ENOUGH_WAITING) return false
+        return add(context, 0, before, 1) > 0
+    }
+
+    /** Adds up to [limit] videos added to the phone from [since] until [before], newest first. */
+    private fun add(context: Context, since: Long, before: Long, limit: Int): Int {
         val settings = Settings(context)
         val store = Store.get(context)
-        if (!canRead(context) || settings.folders.isEmpty()) return
+        var added = 0
+        if (!canRead(context) || settings.folders.isEmpty()) return added
 
         val columns = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
@@ -70,11 +93,11 @@ object Media {
         // MP4 and MOV only: writing an MP4 into an .mkv or .webm name would confuse other apps.
         context.contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns,
-            "${MediaStore.MediaColumns.DATE_ADDED} >= ? " +
+            "${MediaStore.MediaColumns.DATE_ADDED} >= ? AND ${MediaStore.MediaColumns.DATE_ADDED} < ? " +
                 "AND ${MediaStore.MediaColumns.MIME_TYPE} IN ('video/mp4','video/quicktime')",
-            arrayOf(since.toString()), null,
+            arrayOf(since.toString(), before.toString()), "${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )?.use { c ->
-            while (c.moveToNext()) {
+            while (added < limit && c.moveToNext()) {
                 val folder = c.getString(2).orEmpty()
                 if (folder == ORIGINALS_FOLDER || !Rules.isWatched(folder, watched)) continue
                 val uri = ContentUris.withAppendedId(MediaStore.Video.Media.getContentUri(c.getString(8)), c.getLong(0))
@@ -82,6 +105,7 @@ object Media {
                 val duration = c.getLong(4)
                 val width = c.getInt(5)
                 val height = c.getInt(6)
+                if (store.byUri(uri) != null) continue
                 // Cheap check first: below the 30 fps threshold nothing qualifies, so do not open the file.
                 if (!Rules.isAboveThreshold(size, duration, width, height, 15f, settings.threshold)) continue
                 val fps = runCatching { probe(context, original(context, uri)).fps }.getOrDefault(30f)
@@ -92,8 +116,10 @@ object Media {
                         durationMs = duration, width = width, height = height, fps = fps,
                     ),
                 )
+                added++
             }
         }
+        return added
     }
 
     /** Every video on the phone, for the library. */

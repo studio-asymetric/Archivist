@@ -42,7 +42,7 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 fun Preview(
     video: Video, item: Item?, chosen: Boolean, select: (() -> Unit)?, compress: () -> Unit,
-    settings: (() -> Unit)? = null, gainsLittle: Boolean = false, deleted: () -> Unit = {}, close: () -> Unit,
+    settings: (() -> Unit)? = null, gainsLittle: Boolean = false, limit: (() -> Unit)? = null, deleted: () -> Unit = {}, close: () -> Unit,
 ) {
     val context = LocalContext.current
     var playing by remember { mutableStateOf(true) }
@@ -158,6 +158,10 @@ fun Preview(
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("Not recommended", style = MaterialTheme.typography.titleSmall)
                                     Text(against, style = MaterialTheme.typography.bodySmall)
+                                    // Only the limit is something a setting can change.
+                                    if (limit != null && video.supported && !gainsLittle) {
+                                        Button(onClick = { close(); limit() }) { Text("Change the limit") }
+                                    }
                                 }
                             }
                         }

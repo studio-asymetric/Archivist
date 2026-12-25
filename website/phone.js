@@ -1,5 +1,6 @@
 // The 3D phone. Sizes are in hundredths of the app screen's pixels, so the screen is 3.3 wide.
 import * as THREE from './three.min.js';
+import { MOST, SPHERE } from './flow.js';
 
 const W = 3.3, H = 7.26, BEZEL = .1, DEPTH = .4, EDGE = .07;
 const CARD = { x: 17, y: 103.6, w: 296, h: 100, r: 11 }; // where the moving light sits on screen 1, from render.js
@@ -105,19 +106,50 @@ export const createPhone = async canvas => {
   }), 0, 0, .02);
   shine.renderOrder = 2;
 
+  // The balls from flow.js, once more in depth, so they pass in front of the phone and behind it
+  const disc = panel(2, 2, .99);
+  const balls = Array.from({ length: MOST }, () => {
+    const m = new THREE.Mesh(disc, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { px: { value: .1 } },
+      vertexShader: 'varying vec2 at; varying vec2 on; void main() { at = (uv - .5) * 8.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); on = gl_Position.xy / gl_Position.w; }',
+      // The glow ends before the picture does, where flow.js carries on alone.
+      fragmentShader: `varying vec2 at; varying vec2 on; uniform float px; ${SPHERE}
+        void main() {
+          float d = length(at), ball = clamp((1. - d) / px + .5, 0., 1.);
+          vec2 edge = smoothstep(1., .8, abs(on));
+          float glow = .45 * exp(-d * d * .35) * smoothstep(4., 2.5, d) * edge.x * edge.y;
+          gl_FragColor = vec4(mix(vec3(.36, .13, .85), sphere(at), ball), max(ball, glow));
+        }`,
+    }));
+    m.renderOrder = 3;
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
+  let tall = 900;
+
   return {
     resize(width, height) {
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
       renderer.setSize(width, height, false);
+      tall = height * renderer.getPixelRatio();
     },
     // At time 0 with nothing moved it matches the still picture, phone.webp.
-    draw(time, { x, y, scroll }) {
+    draw(time, { x, y, scroll }, around = []) {
       phone.rotation.set(-.1 + y * .07 + Math.sin(time * .5) * .02 - scroll * .12, -.5 + x * .16 + Math.sin(time * .37) * .06 + scroll * .5, -.09 + Math.sin(time * .43) * .012, 'YXZ');
       phone.position.y = Math.sin(time * .7) * .07;
       glow.uniforms.time.value = time;
       // Home for 7 seconds, then Review for 7, with a slow fade between them.
       const part = time % 14, fade = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
       second.opacity = fade(part - 6) * (1 - fade(part - 13));
+      balls.forEach((m, i) => {
+        const b = around[i];
+        m.visible = !!b;
+        if (!b) return;
+        m.position.set(b.x, b.y, b.z);
+        m.scale.setScalar(b.size * 4);
+        m.material.uniforms.px.value = (camera.position.z - b.z) * .3888 / (tall * b.size); // one pixel, counted in radii
+      });
       renderer.render(scene, camera);
     },
   };

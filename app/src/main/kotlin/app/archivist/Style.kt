@@ -235,10 +235,17 @@ half4 main(float2 at) {
         float n = float(j);
         float big = j == 0 ? 1.0 : 0.62 - 0.07 * n;
         float own = seed + n * 2.39, t = time * (1.0 + 0.17 * n) + n * 3.1;
-        for (int i = 0; i < 9; i++) {
-            float k = float(i) / 9.0;
-            float d = length(c + 0.5 - path(t - float(i) * 0.22, own, grid));
+        // The trail is one unbroken stroke, so no block flickers as the dot moves past.
+        float2 q = c + 0.5;
+        float2 before = path(t, own, grid);
+        for (int i = 1; i <= 8; i++) {
+            float2 after = path(t - float(i) * 0.25, own, grid);
+            float2 qa = q - before, ba = after - before;
+            float h = clamp(dot(qa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+            float k = (float(i - 1) + h) / 8.0;
+            float d = length(qa - ba * h);
             lit = max(lit, (1.0 - smoothstep(0.0, reach * big * (1.0 - 0.5 * k), d)) * (1.0 - k) * (0.45 + 0.55 * big));
+            before = after;
         }
         float near = length(p - path(t, own, grid));
         float radius = 0.30 * big;
@@ -248,11 +255,13 @@ half4 main(float2 at) {
     float angle = sin(c.x * 0.23 + seed) + cos(c.y * 0.31 + seed * 1.7) + time * 0.15;
     float2 way = float2(cos(angle), sin(angle));
     float2 from = 0.5 - way * 0.32 * lit, to = 0.5 + way * 0.32 * lit;
-    float seen = smoothstep(0.0, 0.5, lit);
+    float seen = smoothstep(0.0, 0.6, lit);
+    // One screen pixel, in blocks: edges softer than this do not shimmer as the lines turn.
+    float px = 1.0 / cell;
     float stroke = seg(f, from, to);
-    float line = (1.0 - smoothstep(0.006, 0.034, stroke)) * seen * 0.8;
+    float line = clamp((0.018 + px - stroke) / (2.0 * px), 0.0, 1.0) * seen * 0.85;
     // Where each block moved from: a small, faint dot.
-    float start = (1.0 - smoothstep(0.045, 0.085, length(f - from))) * seen * 0.6;
+    float start = clamp((0.065 + px - length(f - from)) / (2.0 * px), 0.0, 1.0) * seen * 0.6;
     line = max(line, start);
     // White lines and dots sit on a faint shadow, so they read on the pale parts of the background.
     float white = step(0.5, lines.r);

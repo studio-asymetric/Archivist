@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
@@ -99,7 +101,15 @@ fun Review(title: @Composable () -> Unit) {
             item("title") {
                 Column {
                     title()
-                    if (review.isEmpty() && interrupted.isEmpty()) Text("Nothing to check.")
+                    if (review.isEmpty() && interrupted.isEmpty()) {
+                        val go = LocalGo.current
+                        val past = items(Status.DONE, Status.REJECTED, Status.RESTORED)
+                        Text(if (past.isEmpty()) "Nothing to check." else "All checked.")
+                        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { go("library") }) { Text("Pick more videos") }
+                            if (past.isNotEmpty()) TextButton(onClick = { go("history") }) { Text("See history") }
+                        }
+                    }
                     if (review.isNotEmpty()) {
                         Text("The smaller one is already picked. Nothing happens until you press the button below.")
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

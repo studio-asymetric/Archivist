@@ -45,6 +45,7 @@ fun Preview(
     video: Video, item: Item?, chosen: Boolean, select: (() -> Unit)?, compress: () -> Unit,
     settings: (() -> Unit)? = null, gainsLittle: Boolean = false, limit: (() -> Unit)? = null, deleted: () -> Unit = {}, close: () -> Unit,
 ) {
+    val go = LocalGo.current
     val context = LocalContext.current
     var playing by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -228,6 +229,9 @@ fun Preview(
                             )
                         }
                         Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // What is finished leads on to where it goes next.
+                            if (item?.status == Status.REVIEW) Pill("Check it in Review", true) { close(); go("review") }
+                            if (item?.status == Status.DONE || item?.status == Status.RESTORED) Pill("See history", false) { close(); go("history") }
                             if (video.supported && Rules.canCompress(item?.status)) {
                                 if (select != null) Pill(if (chosen) "Selected" else "Select", chosen, select)
                                 Pill("Compress now", false, compress)

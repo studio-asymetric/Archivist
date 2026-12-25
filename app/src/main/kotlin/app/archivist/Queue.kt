@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.material3.Button
 import android.content.Context
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
@@ -329,7 +330,9 @@ fun Queue(review: () -> Unit) {
                 Column {
                     Title("Queue")
                     if (queue.isEmpty() && unchecked.isEmpty()) {
-                        Text("Nothing is waiting. Pick videos under Videos.")
+                        val go = LocalGo.current
+                        Text("Nothing is waiting.")
+                        Button(onClick = { go("library") }, Modifier.padding(top = 12.dp)) { Text("Pick videos") }
                         settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
                     }
                     // Part of the title's line of the list, so that dragging below counts as before.

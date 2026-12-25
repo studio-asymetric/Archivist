@@ -65,6 +65,7 @@ fun Inspect(id: Long, close: () -> Unit) {
     // The copies made for watching go when the screen does.
     DisposableEffect(id) { onDispose { folder(context, id).deleteRecursively() } }
 
+    val go = LocalGo.current
     FullPage(close) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title("Inspect", close)
@@ -75,6 +76,8 @@ fun Inspect(id: Long, close: () -> Unit) {
             }
             val active = running?.takeIf { it.id == id }
             val finished = video.status == Status.REVIEW
+            // Nothing more will happen to it here.
+            val over = video.status !in listOf(Status.PLANNED, Status.ENCODING, Status.PAUSED)
             val have = parts
             Text(video.name, style = MaterialTheme.typography.titleMedium)
 
@@ -83,7 +86,8 @@ fun Inspect(id: Long, close: () -> Unit) {
                     val share = active?.done ?: if (finished) 1f else have?.share ?: 0f
                     Text(
                         when {
-                            finished -> "Finished. Check it in Review."
+                            finished -> "Finished"
+                            over && video.status != Status.SKIPPED -> Rules.standing(video.status, false) ?: "Finished"
                             video.status == Status.PAUSED -> "Paused"
                             video.status == Status.SKIPPED -> video.note ?: "Not compressed"
                             active != null -> (if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now)
@@ -93,7 +97,7 @@ fun Inspect(id: Long, close: () -> Unit) {
                     )
                     if (active != null && !finished && active.secondsLeft(now) == null) Calculating()
                     LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
-                    if (!finished) {
+                    if (!over) {
                         if (have != null && have.files.isNotEmpty()) {
                             Fact("Parts done", "${have.files.size} of ${have.total}")
                             Fact("Size so far", size(have.files.sumOf { it.length() }))
@@ -104,15 +108,18 @@ fun Inspect(id: Long, close: () -> Unit) {
                         Fact("Effort", if (spec.software) spec.effort.replaceFirstChar(Char::uppercase) else "Video chip")
                         val (w, h) = spec.outputSize(video.width, video.height)
                         Fact("Picture", "$w × $h")
-                    } else {
+                    } else if (video.outputSize > 0) {
                         Fact("Size", "${size(video.size)} → ${size(video.outputSize)}")
                     }
                 }
             }
 
-            if (!finished && have != null) Filmstrip(video, have, active != null) { jump = it }
+            if (!over && have != null) Filmstrip(video, have, active != null) { jump = it }
 
-            if (!finished) {
+            if (over) {
+                val (to, label) = if (finished) "review" to "Check it in Review" else "history" to "See history"
+                Button(onClick = { close(); go(to) }, Modifier.fillMaxWidth()) { Text(label) }
+            } else {
                 if (have == null || have.files.isEmpty()) {
                     Text(
                         "The first part is not ready yet. Once it is, you can watch it here and compare it with the original.",
@@ -133,7 +140,7 @@ fun Inspect(id: Long, close: () -> Unit) {
                     if (video.urgent && (waiting || video.status == Status.PAUSED)) {
                         OutlinedButton(onClick = { Scheduler.finishTonight(context, id) }) { Text("Move to tonight") }
                     }
-                    if (video.status != Status.SKIPPED) TextButton(onClick = { confirm = true }) { Text("Remove") }
+                    TextButton(onClick = { confirm = true }) { Text("Remove") }
                 }
                 if (waiting) Text("Pause stops all compressing. Finished parts are kept.", style = MaterialTheme.typography.bodySmall)
             }

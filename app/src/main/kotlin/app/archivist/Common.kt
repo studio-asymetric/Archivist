@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -89,6 +90,9 @@ fun FullPage(back: () -> Unit, content: @Composable () -> Unit) {
         }
     }
 }
+
+/** Takes the app to another page, so that something that has finished can lead on to what comes next. */
+val LocalGo = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** A row of choices where one is picked. */
 @Composable

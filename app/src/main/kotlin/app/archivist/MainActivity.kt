@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 val backdrop = rememberBackdrop()
                 val page = MaterialTheme.colorScheme.background
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalDockSpace provides if (dock) DOCK_SPACE + bottom + (if (notice != null) panelHeight else 0.dp) else 0.dp, LocalTopSpace provides top) {
+                    CompositionLocalProvider(LocalGo provides go, LocalDockSpace provides if (dock) DOCK_SPACE + bottom + (if (notice != null) panelHeight else 0.dp) else 0.dp, LocalTopSpace provides top) {
                         Column(
                             Modifier.fillMaxSize().backdrop(backdrop, page).padding(bottom = if (dock) 0.dp else bottom).imePadding()
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -303,6 +303,7 @@ private fun Status() {
     val last by NightWorker.finished.collectAsState()
     val store = Store.get(context)
     val view = LocalView.current
+    val go = LocalGo.current
     LaunchedEffect(last) { if (last?.fresh(System.currentTimeMillis()) == true) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
     // A video that has just finished stays for a moment, with what it saved.
     val justDone = last?.takeIf { it.fresh(now) }?.let { store.byId(it.id) }?.takeIf { it.status == Status.REVIEW }
@@ -311,7 +312,10 @@ private fun Status() {
     inspecting?.let { Inspect(it) { inspecting = null } }
     // What a tap opens: the video being worked on, else one that was paused.
     val open = active?.id ?: paused.firstOrNull()?.id
-    Panel(Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = open != null) { inspecting = open }) {
+    Panel(Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = open != null || justDone != null) {
+        // A finished video leads on to its check.
+        if (justDone != null) go("review") else inspecting = open
+    }) {
         AnimatedContent(
             if (justDone != null) "done" else if (active != null) "working" else "idle",
             transitionSpec = { fadeIn(quick(200, 40)) togetherWith fadeOut(quick(90)) }, label = "status",
@@ -332,6 +336,7 @@ private fun Status() {
                         Text("Done. Saves ${size(shownDone.size - shownDone.outputSize)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         Text("${shownDone.name} · ${size(shownDone.size)} → ${size(shownDone.outputSize)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
+                        Text("Tap to check it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     } else if (state == "working" && shownActive != null) {
                         Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + shownActive.describe(now), style = MaterialTheme.typography.titleMedium)
                         if (shownActive.secondsLeft(now) == null) Calculating()
@@ -400,7 +405,11 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current)) {
             item {
                 title()
-                if (all.isEmpty()) Text("Nothing here yet.")
+                if (all.isEmpty()) {
+                    val go = LocalGo.current
+                    Text("Nothing here yet.")
+                    Button(onClick = { go("library") }, Modifier.padding(top = 12.dp)) { Text("Pick videos") }
+                }
             }
             items(all, key = { it.id }) { item ->
                 val text = when (item.status) {

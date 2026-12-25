@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -382,9 +383,10 @@ fun Queue(review: () -> Unit) {
                             else -> "Once charging and left alone"
                         }
                         val place = if (lifted) {
-                            Modifier.zIndex(1f).graphicsLayer { translationY = offset; shadowElevation = 12f }
+                            Modifier.zIndex(1f).graphicsLayer { translationY = offset }.edgeToEdge()
+                                .graphicsLayer { shadowElevation = 12f }
                         } else {
-                            Modifier.animateItem()
+                            Modifier.animateItem().edgeToEdge()
                         }
                         val grip by rememberUpdatedState(item)
                         val start by rememberUpdatedState({
@@ -415,7 +417,7 @@ fun Queue(review: () -> Unit) {
                             Row(
                                 Modifier.fillMaxWidth().background(if (lifted) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)
                                     .clickable(onClickLabel = "Open") { open(item) }
-                                    .padding(vertical = 6.dp),
+                                    .padding(horizontal = EDGE, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
@@ -486,6 +488,16 @@ fun Queue(review: () -> Unit) {
     }
 }
 
+/** The room every page keeps at its sides. */
+private val EDGE = 16.dp
+
+/** Reaches out to both screen edges, so a highlighted row does not stop short of them. */
+private fun Modifier.edgeToEdge() = layout { measurable, constraints ->
+    val out = EDGE.roundToPx()
+    val row = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + out * 2, maxWidth = constraints.maxWidth + out * 2))
+    layout(constraints.maxWidth, row.height) { row.place(-out, 0) }
+}
+
 /** Finished videos nobody has looked at yet: the first few, and the way to all of them. */
 @Composable
 private fun ToCheck(items: List<Item>, review: () -> Unit) = Column(Modifier.padding(bottom = 4.dp)) {
@@ -495,7 +507,7 @@ private fun ToCheck(items: List<Item>, review: () -> Unit) = Column(Modifier.pad
     }
     items.take(3).forEach { item ->
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = "Review", onClick = review).padding(vertical = 6.dp),
+            Modifier.edgeToEdge().fillMaxWidth().clickable(onClickLabel = "Review", onClick = review).padding(horizontal = EDGE, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(32.dp))

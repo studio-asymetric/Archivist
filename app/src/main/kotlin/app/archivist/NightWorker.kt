@@ -23,10 +23,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The video being compressed and how far it is. [from] is where this run picked it up. */
-data class Running(val id: Long, val name: String, val done: Float, val since: Long, val from: Float = 0f, val more: Int = 0, val hot: Boolean = false) {
-    /** Null until there is enough to judge from. */
+data class Running(val id: Long, val name: String, val done: Float, val since: Long, val from: Float = 0f, val more: Int = 0, val hot: Boolean = false,
+    /** Seconds the whole video should take, from what this phone managed before. */
+    val expected: Long? = null,
+) {
+    /** From this run's own pace, or from earlier ones while there is too little to judge it. */
     fun secondsLeft(now: Long): Long? =
-        if (done - from < 0.03f) null else ((now - since) * (1 - done) / (done - from)).toLong() / 1000
+        if (done - from < 0.03f) expected?.let { (it * (1 - done)).toLong() } else ((now - since) * (1 - done) / (done - from)).toLong() / 1000
 
     /** How long one second of video takes at the current pace, once that can be told. */
     fun pace(now: Long, durationMs: Long): String? {
@@ -36,7 +39,7 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
     }
 
     fun describe(now: Long): String =
-        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
+        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: ", working out the time left")
 }
 
 data class Finished(val id: Long, val at: Long) {
@@ -192,6 +195,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             var from = -1f
             var fromAt = 0L
             var work: Spec? = null
+            var expected: Long? = null
             running.value = Running(item.id, item.name, 0f, began)
             Notifications.progress(context, running.value!!, item.urgent, item.uri)
             try {
@@ -215,6 +219,13 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         val spec = specFor(context, item)
                         work = spec
                         Report.started(context, item, spec)
+                        if (spec.software) {
+                            val (w, h) = spec.outputSize(item.width, item.height)
+                            val frames = item.durationMs / 1000f * item.fps.takeIf { it > 0 }.let { it ?: 30f } * (w.toFloat() * h / (1920 * 1080))
+                            val hdr = runCatching { Media.probe(context, Media.original(context, item.uri)).tenBit }.getOrDefault(false)
+                            expected = Benchmark.seconds(context, spec.effort, frames.toLong(), hdr)
+                            running.value = running.value?.copy(expected = expected)
+                        }
                         // Hours of night work are not spent on a video that would hardly shrink.
                         if (spec.software && !item.urgent && item.spec == null && item.durationMs > 30_000 &&
                             !Encoder.started(context, item, spec)
@@ -231,7 +242,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                                 from = it
                                 fromAt = System.currentTimeMillis()
                             }
-                            running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f))
+                            running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f), expected = expected)
                         }
                     }
                     reporter.cancel()

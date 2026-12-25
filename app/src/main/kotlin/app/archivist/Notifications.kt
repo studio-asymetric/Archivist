@@ -105,18 +105,23 @@ object Notifications {
 
     fun working(context: Context, text: String): Notification {
         manager(context)
-        return builder(context, "work").setContentTitle("Compressing videos").setContentText(text).setOngoing(true).build()
+        return builder(context, "work").setSmallIcon(R.drawable.ic_videos).setContentTitle("Compressing videos").setContentText(text).setOngoing(true).build()
     }
 
     /** A progress bar in the notification shade, updated while a video is compressed. */
     fun progress(context: Context, running: Running, startedByUser: Boolean, video: Uri) {
         manager(context)
         val builder = builder(context, "work")
+            // Android insists on a small symbol; while working it is a plain video one, not the logo.
+            .setSmallIcon(R.drawable.ic_videos)
             // The picture at the place in the video the work has got to.
             .setLargeIcon(frame(context, video, running))
-            .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()) +
-                    if (running.secondsLeft(System.currentTimeMillis()) == null) ", calculating time left" else "")
-            .setContentText(listOfNotNull(running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" }).joinToString(" · "))
+            .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()))
+            // Beside the picture the title has little room, so this goes on the line below.
+            .setContentText(listOfNotNull(
+                "Calculating time left".takeIf { running.secondsLeft(System.currentTimeMillis()) == null },
+                running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" },
+            ).joinToString(" · "))
             .addAction(action(context, "Pause", Scheduler.broadcast(context, Scheduler.PAUSE)))
         // Asked for right now: it can also be left to the night instead.
         if (startedByUser) builder.addAction(action(context, "Move to tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
@@ -157,7 +162,7 @@ object Notifications {
 
     fun testing(context: Context): Notification {
         manager(context)
-        return builder(context, "work").setContentTitle("Making your quality test").setOngoing(true)
+        return builder(context, "work").setSmallIcon(R.drawable.ic_videos).setContentTitle("Making your quality test").setOngoing(true)
             .setContentIntent(open(context, "test")).build()
     }
 

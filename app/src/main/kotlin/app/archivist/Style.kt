@@ -209,6 +209,8 @@ private fun Movement(modifier: Modifier, seed: Float) {
         shader.setFloatUniform("time", time * 0.935f + seed * 0.7f)
         shader.setFloatUniform("seed", seed)
         shader.setFloatUniform("cell", (if (size.height < 100.dp.toPx()) 7.dp else 9.dp).toPx())
+        // Small previews, such as thumbnails, have room for one dot only.
+        shader.setFloatUniform("count", if (size.width < 240.dp.toPx()) 1f else 6f)
         drawRect(brush)
     }
 }
@@ -216,7 +218,7 @@ private fun Movement(modifier: Modifier, seed: Float) {
 /** Only the arrows and dots; everything else lets the background through. */
 private const val MOVEMENT = """
 uniform float2 size;
-uniform float time, seed, cell;
+uniform float time, seed, cell, count;
 uniform float3 lines, halo;
 
 float seg(float2 p, float2 a, float2 b) {
@@ -236,6 +238,7 @@ half4 main(float2 at) {
     // One leading dot and smaller ones, each with its own way, pace and weaker effect.
     for (int j = 0; j < 6; j++) {
         float n = float(j);
+        if (n >= count) continue;
         float big = j == 0 ? 1.0 : max(0.3, 0.62 - 0.07 * n);
         float own = seed + n * 2.39, t = time * (1.0 + 0.17 * n) + n * 3.1;
         // The trail is one unbroken stroke, so no block flickers as the dot moves past.

@@ -266,7 +266,9 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 )
         }
         .sortedByDescending { if (sort == Sort.RATE) it.bitrate else if (sort == Sort.SIZE) it.size else it.created }
-    val selected = shown.filter { it.uri in chosen && it.supported }
+    // Anything can be picked for deleting; only supported ones can be compressed.
+    val picked = shown.filter { it.uri in chosen }
+    val selected = picked.filter { it.supported }
     // Picking a video checks it right away. Large selections wait for the button.
     var checkAll by remember { mutableStateOf(false) }
     val toCheck = selected.filter { predictions[it.uri] == null || predictions[it.uri] == CHECKING }
@@ -289,6 +291,41 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
 
     val grid = rememberLazyGridState()
     var asking by remember { mutableStateOf(false) }
+    val delete = rememberDeleteRequest()
+    var confirmDelete by remember { mutableStateOf(false) }
+    // The one being compressed right now is left alone.
+    val deletable = picked.filter { known[it.uri]?.status.let { s -> s != Status.ENCODING && s != Status.REPLACING } }
+    if (confirmDelete) {
+        val kept = deletable.count { known[it.uri]?.backup != null }
+        val videos = if (deletable.size == 1) "1 video" else "${deletable.size} videos"
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete $videos?") },
+            text = {
+                Text(
+                    "${size(deletable.sumOf { it.size })} is deleted from this phone for good" +
+                        (if (kept > 0) ", together with the kept original${if (kept == 1) "" else "s"} of $kept" else "") +
+                        ". This can't be undone. Copies backed up elsewhere, such as in Google Photos, are not touched by Archivist." +
+                        (if (deletable.size < picked.size) " The one being compressed right now stays." else ""),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    delete(deletable.map { it.uri }) { gone ->
+                        chosen = chosen - gone.toSet()
+                        scope.launch {
+                            all = withContext(Dispatchers.IO) {
+                                Replacer.forget(context, gone)
+                                Media.library(context)
+                            }
+                        }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
     var previewing by remember { mutableStateOf<Video?>(null) }
     previewing?.let { video ->
         Preview(
@@ -318,7 +355,7 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
         }
         LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.weight(1f), grid,
-            contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = if (selected.isEmpty()) LocalDockSpace.current else 12.dp),
+            contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = if (picked.isEmpty()) LocalDockSpace.current else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item("top", { GridItemSpan(maxLineSpan) }) {
@@ -326,8 +363,8 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                     Title("Videos")
                     Halves("All", "Worth compressing", worthwhileOnly) { worthwhileOnly = it; chosen = emptySet() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { chosen = if (selected.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
-                            Text(if (selected.isEmpty()) "Select all ${shown.size}" else "Clear selection")
+                        TextButton(onClick = { chosen = if (picked.isEmpty()) shown.map { it.uri }.toSet() else emptySet() }) {
+                            Text(if (picked.isEmpty()) "Select all ${shown.size}" else "Clear selection")
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { filtering = true }) {
@@ -365,13 +402,16 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
                 }
             }
         }
-        if (selected.isNotEmpty()) {
+        if (picked.isNotEmpty()) {
             if (toCheck.size > 5 && !checkAll) {
                 TextButton(onClick = { checkAll = true }) { Text("Check what ${toCheck.size} videos would save") }
             }
             Row(Modifier.padding(bottom = LocalDockSpace.current), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { asking = true }) { Text("Compress now (${selected.size})") }
-                OutlinedButton(onClick = { add(false) }) { Text("Tonight") }
+                Button(onClick = { asking = true }, enabled = selected.isNotEmpty()) { Text("Compress now (${selected.size})") }
+                OutlinedButton(onClick = { add(false) }, enabled = selected.isNotEmpty()) { Text("Tonight") }
+                TextButton(onClick = { confirmDelete = true }, enabled = deletable.isNotEmpty()) {
+                    Text("Delete", color = if (deletable.isEmpty()) Color.Unspecified else MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
@@ -402,14 +442,14 @@ private fun Tile(video: Video, note: String, estimate: String?, chosen: Boolean,
             }
         }
         Row(
-            Modifier.fillMaxWidth().toggleable(chosen, enabled = video.supported, role = Role.Checkbox) { select() },
+            Modifier.fillMaxWidth().toggleable(chosen, role = Role.Checkbox) { select() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(video.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(size(video.size), style = MaterialTheme.typography.bodySmall)
             }
-            Checkbox(chosen, null, Modifier.padding(8.dp), enabled = video.supported)
+            Checkbox(chosen, null, Modifier.padding(8.dp))
         }
         if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
     }

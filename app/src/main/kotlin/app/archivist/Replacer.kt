@@ -118,6 +118,17 @@ object Replacer {
         }
     }
 
+    /** After videos were deleted: their kept originals, unfinished copies and records go too. */
+    @Synchronized
+    fun forget(context: Context, uris: List<Uri>) {
+        val store = Store.get(context)
+        for (item in uris.mapNotNull(store::byUri)) {
+            item.backup?.let { runCatching { drop(context, it) } }
+            item.output?.let { File(it).delete() }
+            store.delete(item)
+        }
+    }
+
     /** Deletes a kept original. */
     fun drop(context: Context, backup: Uri) {
         if (backup.scheme != "file") {

@@ -135,6 +135,20 @@ class PipelineTest {
         assertEquals(originalHash, Replacer.hash(context, Media.original(context, video)))
     }
 
+    @Test fun deleting_a_video_takes_its_kept_original_along() = runBlocking {
+        Media.scan(context, since = 0)
+        NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())
+        Replacer.replace(context, store.get(Status.REVIEW).single())
+        val kept = File(store.get(Status.DONE).single().backup!!.path!!)
+        assertTrue(kept.exists())
+
+        context.contentResolver.delete(video, null, null)
+        Replacer.forget(context, listOf(video))
+
+        assertFalse("kept original gone", kept.exists())
+        assertTrue(store.get(*Status.entries.toTypedArray()).isEmpty())
+    }
+
     @Test fun interrupted_replacement_is_repaired() = runBlocking {
         Media.scan(context, since = 0)
         NightWorker.compressOne(context, store, store.get(Status.PLANNED).single())

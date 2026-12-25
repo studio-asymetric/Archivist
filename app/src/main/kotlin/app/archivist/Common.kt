@@ -118,6 +118,24 @@ fun rememberWriteRequest(): (List<Item>, (List<Item>) -> Unit) -> Unit {
     }
 }
 
+/** Has Android delete these videos for good, then runs [block] for the ones that went. A refusal changes nothing. */
+@Composable
+fun rememberDeleteRequest(): (List<Uri>, (List<Uri>) -> Unit) -> Unit {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) pending?.invoke()
+        pending = null
+    }
+    return { asked, block ->
+        // Android takes at most this many in one request.
+        val uris = asked.take(2000)
+        pending = { block(uris.filter { Media.stat(context, it) == null }) }
+        val request = MediaStore.createDeleteRequest(context.contentResolver, uris)
+        launcher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+    }
+}
+
 @Composable
 fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.dp)) {
     val context = LocalContext.current

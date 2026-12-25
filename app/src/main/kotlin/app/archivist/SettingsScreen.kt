@@ -238,7 +238,7 @@ private fun EffortChoice(settings: Settings, changed: (() -> Unit) -> Unit) {
         val time = settings.expectedSpeed(effort, hdr).takeIf { it > 0 }?.let { "10 minutes of Full HD${if (hdr) " HDR" else ""} take ${duration((18_000 / it).toLong())}" }
         val size = if (effort == RECOMMENDED_EFFORT) null else "Usually about $smaller % smaller than Fast"
         Choice(
-            effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (recommended)" else "",
+            effort.replaceFirstChar { it.uppercase() } + if (effort == RECOMMENDED_EFFORT) " (default)" else "",
             listOfNotNull(size, time).joinToString(". "), effort == settings.effort, pick,
         )
     }
@@ -287,7 +287,7 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
 private fun Quality(settings: Settings) {
     var picked by remember { mutableFloatStateOf(settings.quality.toFloat()) }
     val rf = picked.roundToInt()
-    Heading("Quality: RF $rf" + if (rf == RECOMMENDED_QUALITY) " (recommended)" else "")
+    Heading("Quality: RF $rf" + if (rf == RECOMMENDED_QUALITY) " (default)" else "")
     Slider(
         -picked, { picked = -it; settings.quality = picked.roundToInt() },
         valueRange = -QUALITY_RANGE.last.toFloat()..-QUALITY_RANGE.first.toFloat(),
@@ -298,15 +298,15 @@ private fun Quality(settings: Settings) {
         Text("Better picture", style = MaterialTheme.typography.bodySmall)
     }
     Text(
-        "Works like HandBrake's RF: a lower number keeps more detail. $RECOMMENDED_QUALITY is recommended, " +
-            "because the picture stays close to the original and the space saved is worth it. " +
-            "HandBrake's usual 22 keeps a little more, but files come out roughly a quarter larger.",
+        "Works like HandBrake's RF: a lower number keeps more detail. $RECOMMENDED_QUALITY is the default, " +
+            "a touch finer than HandBrake's usual 22, so the copy stays close to what you shot. " +
+            "Each step up saves roughly a tenth more space.",
         style = MaterialTheme.typography.bodySmall,
     )
     if (rf != RECOMMENDED_QUALITY) TextButton(onClick = {
         picked = RECOMMENDED_QUALITY.toFloat()
         settings.quality = RECOMMENDED_QUALITY
-    }) { Text("Back to recommended") }
+    }) { Text("Back to default") }
 }
 
 @Composable

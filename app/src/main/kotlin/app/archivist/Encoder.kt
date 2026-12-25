@@ -94,7 +94,7 @@ object Encoder {
         val before = Media.probe(context, source)
         if (before.hdr) throw Skip("A kind of Dolby Vision that cannot be kept, so it is left as it is")
         // The software encoder's way to ordinary colours is made for HLG only; HDR10 stays HDR there.
-        val spec = if (before.pq && wanted.software) wanted.copy(sdr = false) else wanted
+        val spec = if ((before.pq || before.hlg && before.eightBit) && wanted.software) wanted.copy(sdr = false) else wanted
         if (before.fps > 100 && !spec.anyway) throw Skip("Slow motion, left as it is")
         if (before.audioTracks > 1 && !spec.anyway) throw Skip("Has several sound tracks, which would be lost")
         Joiner.unsupportedSound(context, source)?.let { throw Skip("Its kind of sound ($it) cannot be kept") }

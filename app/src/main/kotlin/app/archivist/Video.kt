@@ -1,5 +1,6 @@
 package app.archivist
 
+import android.os.SystemClock
 import android.content.Context
 import android.graphics.ImageFormat
 import android.os.Build
@@ -98,6 +99,8 @@ private fun MediaFormat.int(key: String, fallback: Int) = if (containsKey(key)) 
 
 /** x265 on the processor. Decodes [startUs, endUs) and writes the encoded frames to [target]. */
 object SoftwareEncoder {
+    private const val SILENCE_MS = 30_000L
+
     /**
      * Returns the number of frames encoded. [frame] is called after each with its time, to show
      * progress and wait out heat. [probe] says when HDR comes in: it is kept in
@@ -138,6 +141,8 @@ object SoftwareEncoder {
             val info = MediaCodec.BufferInfo()
             var fed = false
             var frames = 0
+            // A decoder can fall silent without ever saying why. Waiting for it would block the queue.
+            var heard = SystemClock.elapsedRealtime()
             fun drain(data: ByteArray?) {
                 if (data != null) packets!!.add(X265.pts(handle), X265.key(handle), data)
             }
@@ -158,7 +163,10 @@ object SoftwareEncoder {
                     }
                 }
                 val o = codec.dequeueOutputBuffer(info, 10_000)
-                if (o < 0) continue
+                if (o < 0) {
+                    if (SystemClock.elapsedRealtime() - heard > SILENCE_MS) throw Skip("This phone could not read the picture of this video")
+                    continue
+                }
                 val time = info.presentationTimeUs
                 if (info.size > 0 && time >= startUs && time < endUs) {
                     val image = codec.getOutputImage(o) ?: throw Skip("This phone's video decoder cannot be read")
@@ -182,7 +190,9 @@ object SoftwareEncoder {
                             val (display, light) = Rules.hdr10(info ?: probe.hdrInfo) ?: ("" to "")
                             X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 16, 9, depth = 10, display = display, light = light)
                         } else if (hlg) {
-                            if (spec.sdr) X265.open(w, h, fps, spec.effort, spec.crf, full, 1, 1, 1, tone = 1)
+                            // HDR tags on an 8-bit picture are kept as they are.
+                            if (!tenBit) X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 18, 9)
+                            else if (spec.sdr) X265.open(w, h, fps, spec.effort, spec.crf, full, 1, 1, 1, tone = 1)
                             else X265.open(w, h, fps, spec.effort, spec.crf, full, 9, 18, 9, depth = 10)
                         } else {
                             X265.open(w, h, fps, spec.effort, spec.crf, full, primaries, 1, matrix)
@@ -202,6 +212,8 @@ object SoftwareEncoder {
                     frames++
                     frame(time)
                 }
+                // After [frame], which may have waited for the phone to cool down.
+                heard = SystemClock.elapsedRealtime()
                 codec.releaseOutputBuffer(o, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || time - 500_000 >= endUs) break
             }

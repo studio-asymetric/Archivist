@@ -15,6 +15,14 @@ object Rules {
      * tuning beside it: the picture is kept, the tuning is not. Its other profiles have no such
      * picture and are left alone. The numbers are Android's names for profiles and transfers.
      */
+    /**
+     * Whether the stored picture has 8 bits, whatever its colour tags say. Some apps write HDR (HLG)
+     * tags on ordinary H.264 or H.265, and asking the decoder for 10 bits then gets no frame at all.
+     * The numbers are Android's names for the profiles.
+     */
+    fun eightBit(codec: String, profile: Int) =
+        codec == "hevc" && profile == 1 || codec == "avc" && profile in setOf(1, 2, 8, 65536, 524288)
+
     fun range(dolby: Boolean, profile: Int, transfer: Int): Range {
         val plain = when (transfer) {
             7 -> Range.HLG

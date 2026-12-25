@@ -28,9 +28,11 @@ data class Probe(
     val fps: Float, val audioTracks: Int, val hdr: Boolean, val durationMs: Long, val width: Int, val height: Int, val hlg: Boolean = false, val codec: String = "",
     /** HDR10, and the measurements of the screen it was graded on, when the file says. */
     val pq: Boolean = false, val hdrInfo: ByteArray? = null,
+    /** HDR tags on an 8-bit picture, see [Rules.eightBit]. */
+    val eightBit: Boolean = false,
 ) {
     /** HDR that is kept, in 10 bits all the way through. */
-    val tenBit get() = hlg || pq
+    val tenBit get() = (hlg || pq) && !eightBit
 }
 
 object Media {
@@ -189,6 +191,7 @@ object Media {
             var hdr = false
             var hlg = false
             var pq = false
+            var eightBit = false
             var info: ByteArray? = null
             var duration = 0L
             var width = 0
@@ -215,10 +218,11 @@ object Media {
                     hdr = range == Range.UNKEEPABLE
                     hlg = range == Range.HLG
                     pq = range == Range.HDR10
+                    eightBit = Rules.eightBit(codec, profile)
                     info = f.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO)?.let { b -> ByteArray(b.remaining()).also { b.duplicate().get(it) } }
                 }
             }
-            return Probe(fps, audio, hdr, duration, width, height, hlg, codec, pq, info)
+            return Probe(fps, audio, hdr, duration, width, height, hlg, codec, pq, info, eightBit)
         } finally {
             extractor.release()
         }

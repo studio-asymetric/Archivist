@@ -161,4 +161,12 @@ class RulesTest {
         val spec = Spec(true, "fast", 20f, 1, 0, anyway = true)
         assertEquals(spec, Spec.decode(spec.encode()))
     }
+
+    @Test fun knowsAnEightBitPictureWhateverItsColourTags() {
+        assertTrue(Rules.eightBit("hevc", 1))
+        assertFalse(Rules.eightBit("hevc", 2))
+        assertTrue(Rules.eightBit("avc", 8))
+        assertFalse(Rules.eightBit("avc", 16))
+        assertFalse(Rules.eightBit("dolby-vision", 256))
+    }
 }

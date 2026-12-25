@@ -438,11 +438,11 @@ class PipelineTest {
         val before = Media.probe(context, Media.original(context, video))
         assertTrue(Encoder.stripsHdr(Settings(context).spec(true), before))
         val shown = Video(video, item.name, FOLDER, item.size, item.durationMs, item.width, item.height, 0, item.modified, supported = true, hdr = true)
-        val second = sample(context, shown, 500)
+        val second = sample(context, shown, 500).first
         val after = Media.probe(context, Uri.fromFile(second))
         Settings(context).hdrToSdr = false
         assertFalse("still HDR", after.hlg)
-        assertTrue("not about a second: ${after.durationMs}", after.durationMs in 800..1300)
+        assertTrue("not a short stretch: ${after.durationMs}", after.durationMs in 300..800)
     }
 
     @Test fun hdr_turns_into_the_right_ordinary_colours() {

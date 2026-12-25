@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.animation.animateContentSize
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.platform.LocalDensity
@@ -166,24 +168,36 @@ fun Preview(
                             Rules.whyNot(video.supported, video.size, video.durationMs, video.width, video.height, Settings(context).threshold, gainsLittle)
                         } else null
                         val losing = strips && why == null && Rules.canCompress(item?.status)
+                        // A small note; the reason opens only when asked for.
                         if (against != null || losing) {
-                            Surface(Modifier.onSizeChanged { explained = with(density) { it.height.toDp() } + 4.dp }.padding(horizontal = 16.dp).padding(bottom = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Not recommended", style = MaterialTheme.typography.titleSmall)
-                                    if (losing) {
-                                        Text(
-                                            "Your setting turns HDR into normal colours, so this video would lose its extra brightness for good.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Button(onClick = { player.pause(); testFrom = player.currentPosition }) { Text("See why") }
-                                            if (settings != null) TextButton(onClick = { close(); settings() }) { Text("Change the setting") }
+                            var more by remember(video.uri) { mutableStateOf(false) }
+                            Surface(
+                                onClick = { more = !more },
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    .onSizeChanged { explained = with(density) { it.height.toDp() } + 4.dp }
+                                    .padding(horizontal = 12.dp).padding(bottom = 8.dp).animateContentSize(quick()),
+                                shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White,
+                            ) {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        (if (losing) "Would lose HDR" else "Not recommended") + if (more) "" else " · Why?",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    if (more) {
+                                        val words = listOfNotNull(
+                                            "Your setting turns HDR into normal colours, so the extra brightness would be gone for good.".takeIf { losing },
+                                            against,
+                                        ).joinToString("\n")
+                                        Text(words, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            if (losing) {
+                                                TextButton(onClick = { player.pause(); testFrom = player.currentPosition }) { Text("Show me", color = Color.White) }
+                                                if (settings != null) TextButton(onClick = { close(); settings() }) { Text("Settings", color = Color.White) }
+                                            } else if (limit != null && video.supported && !gainsLittle) {
+                                                // Only the limit is something a setting can change.
+                                                TextButton(onClick = { close(); limit() }) { Text("Change the limit", color = Color.White) }
+                                            }
                                         }
-                                    }
-                                    if (against != null) Text(against, style = MaterialTheme.typography.bodySmall)
-                                    // Only the limit is something a setting can change.
-                                    if (against != null && limit != null && video.supported && !gainsLittle) {
-                                        Button(onClick = { close(); limit() }) { Text("Change the limit") }
                                     }
                                 }
                             }

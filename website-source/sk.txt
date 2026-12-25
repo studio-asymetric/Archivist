@@ -133,11 +133,13 @@ The home screen shows what last night saved, what is still waiting and which old
 Knows your phone = Pozná tvoj telefón
 A two-minute test measures its speed, and it learns from every video it finishes to estimate the time. = Dvojminútový test zmeria jeho rýchlosť a s každým hotovým videom sa odhad času spresní.
 Private by design = Súkromie od základu
-Your videos never leave the phone, and there is no account. The app goes online only to check for a new version. = Tvoje videá nikdy neopustia telefón a nepotrebuješ účet. Na internet sa aplikácia pripojí len preto, aby zistila, či je nová verzia.
+Your videos never leave the phone, and there is no account. The app goes online only to check for a new version and to send problem reports. Crash reports go by themselves unless you switch them off in Settings. = Tvoje videá nikdy neopustia telefón a nepotrebuješ účet. Na internet sa aplikácia pripája len kvôli novej verzii a hláseniam problémov. Hlásenia o páde odosiela sama, kým ich v nastaveniach nevypneš.
+Gets your phone ready for the night = Pripraví telefón na noc
+It lists what your phone still has to allow so the work isn't stopped, and takes you to each setting. = Ukáže, čo ešte treba v telefóne povoliť, aby sa práca neprerušila, a ku každému nastaveniu ťa zavedie.
 Tells you about updates = Povie ti o novej verzii
-A small bar says when a new version is out. Update opens GitHub, Later hides it. Nothing installs by itself. = Keď vyjde nová verzia, ukáže sa malý pás. Update otvorí GitHub, Later ho skryje. Nič sa nenainštaluje samo.
+A notification and a small bar say when a new version is out. Update opens GitHub, Later hides the bar. Nothing installs by itself. = Keď vyjde nová verzia, príde upozornenie a ukáže sa malý pás. Update otvorí GitHub, Later pás skryje. Nič sa nenainštaluje samo.
 Something broke? Send a report = Niečo sa pokazilo? Pošli hlásenie
-Settings has a button for it. It opens your browser with what the app did lately, without videos, names or places. Nothing is sent until you press Send. = V nastaveniach je na to tlačidlo. Otvorí prehliadač s tým, čo appka naposledy robila, bez videí, názvov a miest. Kým neťukneš na odoslanie, nič sa nepošle.
+Settings has a button for it. You see what goes before you press Send: your phone model, versions and what the app did lately. No videos, file names or places. = V nastaveniach je na to tlačidlo. Pred odoslaním vidíš, čo sa posiela: model telefónu, verzie a čo appka naposledy robila. Žiadne videá, názvy súborov ani miesta.
 Light and dark = Svetlý aj tmavý
 Follows your phone, or stays the way you set it on Android 12 and newer. = Riadi sa telefónom, alebo na Androide 12 a novšom ostane tak, ako si vyberieš.
 What it can't do yet = Čo ešte nevie
@@ -153,7 +155,7 @@ Slow motion, Dolby Vision, HDR10, videos with MP3 sound or several sound tracks,
 HDR needs Android 13 = HDR potrebuje Android 13
 On older versions, HDR videos can't be compressed with the effort levels. = Na starších verziách sa HDR videá nedajú zmenšiť pomocou úrovní snahy.
 Some phones stop apps at night = Niektoré telefóny v noci vypínajú aplikácie
-Certain brands close apps in the background. The settings link to help for your brand. = Niektoré značky zatvárajú aplikácie na pozadí. V nastaveniach nájdeš odkaz na návod pre svoju značku.
+Certain brands close apps in the background. Archivist shows what to allow on your phone, but it can't change that for you. = Niektoré značky zatvárajú aplikácie na pozadí. Archivist ti ukáže, čo treba v telefóne povoliť, ale nastaviť to za teba nemôže.
 Why I'm doing this = Prečo to robím
 Ten minutes of ordinary video took up 5 GB on my phone. That's obscene. = Desať minút obyčajného videa mi v telefóne zabralo 5 GB. To je nehorázne.
 And the answer I kept getting was to buy more storage or pay for the cloud, while my phone lay on the charger every night doing nothing. = A odpoveď bola stále tá istá: kúp si viac miesta alebo plať za cloud. Telefón mi pritom každú noc ležal na nabíjačke a nerobil nič.

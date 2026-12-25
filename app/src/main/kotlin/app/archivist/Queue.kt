@@ -1,0 +1,512 @@
+package app.archivist
+
+import android.content.Context
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class Section(val title: String, val empty: String) {
+    NOW("Compressing now", "Drag a video here to compress it now"),
+    NEXT("Up next", "Videos to compress right after this one"),
+    TONIGHT("Tonight", "Videos for while the phone charges"),
+}
+
+/** One line of the list: a heading, a video, a hint in an empty section, or the night's controls. */
+private sealed class Line(val key: Any) {
+    class Head(val section: Section) : Line("head-${section.name}")
+    class Video(val id: Long) : Line(id)
+    class Empty(val section: Section) : Line("empty-${section.name}")
+    class Night : Line("night")
+}
+
+private fun section(item: Item) = when {
+    item.status == Status.ENCODING || item.status == Status.REVIEW -> Section.NOW
+    item.urgent -> Section.NEXT
+    else -> Section.TONIGHT
+}
+
+private fun lines(items: List<Item>): List<Line> = buildList {
+    Section.entries.forEach { s ->
+        add(Line.Head(s))
+        val here = items.filter { section(it) == s }
+        if (here.isEmpty()) add(Line.Empty(s)) else here.forEach { add(Line.Video(it.id)) }
+    }
+    if (items.any { section(it) == Section.TONIGHT }) add(Line.Night())
+}
+
+/** The section a line at [index] stands in: that of the closest heading above it. */
+private fun sectionAt(lines: List<Line>, index: Int) =
+    lines.take(index + 1).filterIsInstance<Line.Head>().lastOrNull()?.section ?: Section.NOW
+
+/**
+ * Puts the queue in the order shown: [next] and [tonight] are the videos of those sections from top
+ * to bottom. [now], when given, is compressed right away and whatever ran before waits behind it.
+ */
+private fun arrange(context: Context, next: List<Long>, tonight: List<Long>, now: Long? = null) {
+    val store = Store.get(context)
+    val running = store.get(Status.ENCODING).firstOrNull()?.takeIf { now != null && it.id != now }
+    val urgent = listOfNotNull(now) + listOfNotNull(running?.id) + next.filter { it != now && it != running?.id }
+    var toNight = false
+    var position = 0L
+    fun place(id: Long, isUrgent: Boolean) {
+        val item = store.byId(id) ?: return
+        position++
+        if (id == running?.id) return
+        // Finished parts only count with the settings they were made with.
+        val spec = if (item.urgent != isUrgent && Encoder.parts(context, item) != null) {
+            NightWorker.specFor(context, item).encode()
+        } else {
+            item.spec
+        }
+        val status = when {
+            id == now -> Status.PLANNED
+            // Moved out of "Compressing now" by hand: it stops and waits there.
+            item.status == Status.ENCODING && item.urgent != isUrgent -> Status.PLANNED
+            else -> item.status
+        }
+        if (item.urgent && !isUrgent) toNight = true
+        store.save(item.copy(urgent = isUrgent, position = position, spec = spec, status = status))
+    }
+    urgent.forEach { place(it, true) }
+    tonight.filter { it != now }.forEach { place(it, false) }
+    // Last, so that the one to take its place is already first in line.
+    running?.let {
+        store.byId(it.id)?.let { item ->
+            val spec = if (!item.urgent) NightWorker.specFor(context, item).encode() else item.spec
+            store.save(item.copy(urgent = true, position = 2, spec = spec, status = Status.PLANNED))
+        }
+    }
+    carryOn(context, night = toNight)
+}
+
+/** Makes sure something is working on what was just rearranged. */
+private fun carryOn(context: Context, night: Boolean) {
+    val app = context.applicationContext
+    val store = Store.get(app)
+    if (store.get(Status.PLANNED).any { it.urgent }) thread { Scheduler.ensureNow(app) }
+    if (night && store.get(Status.PLANNED).any { !it.urgent }) Scheduler.startNight(app)
+}
+
+private class Ask(val title: String, val text: String, val yes: String, val run: () -> Unit)
+
+/** Everything that waits, in the order it will happen. Drag to reorder, swipe to take out. */
+@Composable
+fun Queue(back: () -> Unit) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val store = Store.get(context)
+    val settings = remember { Settings(context) }
+    val finished by NightWorker.finished.collectAsState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val justDone = items(Status.REVIEW).filter { it.id == finished?.id && finished?.fresh(now) == true }
+    val queue = justDone + items(Status.PLANNED, Status.ENCODING, Status.PAUSED)
+    val byId = queue.associateBy { it.id }
+    val running by NightWorker.running.collectAsState()
+    val check = rememberBatteryCheck()
+    var effort by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf<Item?>(null) }
+    var confirm by remember { mutableStateOf<Ask?>(null) }
+    var removed by remember { mutableStateOf<Item?>(null) }
+    var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
+    inspecting?.let { Inspect(it) { inspecting = null } }
+    // A waiting video opens like it does under Videos.
+    var viewing by remember { mutableStateOf<Pair<Item, Video>?>(null) }
+    viewing?.let { (opened, video) ->
+        Preview(video, store.byId(opened.id), false, select = null, compress = { viewing = null; asking = opened }) { viewing = null }
+    }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+
+    fun tick(kind: Int) = view.performHapticFeedback(kind)
+
+    // Finished parts of a removed video go only once there is no taking it back.
+    fun forget() {
+        removed?.let { Encoder.drop(context, it) }
+        removed = null
+    }
+    LaunchedEffect(removed?.id) {
+        if (removed != null) {
+            delay(5_000)
+            forget()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { removed?.let { Encoder.drop(context, it) } } }
+
+    fun takeOut(item: Item) {
+        forget()
+        val fresh = store.byId(item.id) ?: return
+        store.save(fresh.copy(status = Status.SKIPPED, note = "You removed it"))
+        removed = fresh
+    }
+
+    fun undo() {
+        val item = removed ?: return
+        removed = null
+        store.save(item.copy(status = if (item.status == Status.ENCODING) Status.PLANNED else item.status))
+        carryOn(context, night = !item.urgent)
+    }
+
+    // While a video is held, the list shows where it would land, not what is stored.
+    var held by remember { mutableStateOf<Long?>(null) }
+    var moving by remember { mutableStateOf<List<Line>?>(null) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    val shown = moving ?: lines(queue)
+    val list = rememberLazyListState()
+
+    fun ids(order: List<Line>, wanted: Section) = order.indices
+        .filter { order[it] is Line.Video && sectionAt(order, it) == wanted }
+        .map { (order[it] as Line.Video).id }
+
+    /** Swaps the held video with the line it is over now. */
+    fun follow() {
+        val order = moving ?: return
+        val visible = list.layoutInfo.visibleItemsInfo
+        val own = visible.firstOrNull { it.key == held } ?: return
+        val from = order.indexOfFirst { it.key == held }
+        // The list has not caught up with the last swap yet.
+        // The title stands above the lines, so the list counts one further.
+        if (own.index != from + 1) return
+        val centre = own.offset + offset + own.size / 2f
+        val over = visible.firstOrNull { it.key != held && centre > it.offset && centre < it.offset + it.size } ?: return
+        val to = over.index - 1
+        if (to <= 0 || to >= order.size || order[to] is Line.Night) return
+        // Only pass a line once past its middle, or two lines would keep changing places.
+        val middle = over.offset + over.size / 2f
+        if (if (to > from) centre < middle else centre > middle) return
+        moving = order.toMutableList().apply { add(to, removeAt(from)) }
+        val landed = if (to > from) over.offset + over.size - own.size else over.offset
+        offset -= landed - own.offset
+        tick(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    fun drop() {
+        val id = held
+        val order = moving
+        held = null
+        offset = 0f
+        val item = id?.let { byId[it] }
+        if (order == null || item == null) {
+            moving = null
+            return
+        }
+        val from = section(item)
+        val to = sectionAt(order, order.indexOfFirst { it.key == id })
+        val next = ids(order, Section.NEXT)
+        val tonight = ids(order, Section.TONIGHT)
+        if (to != from) tick(HapticFeedbackConstants.CONFIRM)
+        // Kept as dropped until it is stored, or until the question is answered.
+        fun done() { moving = null }
+        when {
+            from == Section.NOW && to == Section.NOW -> done()
+            from == Section.NOW -> confirm = Ask(
+                "Stop compressing it?",
+                "${item.name} moves to ${to.title.lowercase()}. The finished parts are kept.",
+                "Move",
+            ) { arrange(context, next, tonight) }
+            to == Section.NOW -> {
+                val other = queue.firstOrNull { it.status == Status.ENCODING }
+                val start = {
+                    check {
+                        arrange(context, next, tonight, now = id)
+                        Scheduler.resume(context, id)
+                    }
+                }
+                if (other == null) {
+                    done()
+                    start()
+                } else {
+                    confirm = Ask(
+                        "Compress this one first?",
+                        "${other.name} waits its turn again. Its finished parts are kept.",
+                        "Switch",
+                        start,
+                    )
+                }
+            }
+            else -> {
+                arrange(context, next, tonight)
+                done()
+            }
+        }
+    }
+
+    // Carries the list along when a video is held near its top or bottom.
+    LaunchedEffect(held) {
+        while (held != null) {
+            val info = list.layoutInfo
+            val own = info.visibleItemsInfo.firstOrNull { it.key == held }
+            if (own != null) {
+                val top = own.offset + offset
+                val step = when {
+                    top < info.viewportStartOffset + own.size -> -12f
+                    top + own.size > info.viewportEndOffset - own.size -> 12f
+                    else -> 0f
+                }
+                if (step != 0f) offset += list.scrollBy(step)
+                follow()
+            }
+            delay(16)
+        }
+    }
+
+    confirm?.let { ask ->
+        AlertDialog(
+            onDismissRequest = { confirm = null; moving = null },
+            title = { Text(ask.title) },
+            text = { Text(ask.text) },
+            confirmButton = { TextButton(onClick = { confirm = null; moving = null; ask.run() }) { Text(ask.yes) } },
+            dismissButton = { TextButton(onClick = { confirm = null; moving = null }) { Text("Cancel") } },
+        )
+    }
+    asking?.let { item ->
+        // The list does not know which videos are HDR, so the choice is always offered here.
+        val isHdr by produceState(false, item.uri) {
+            value = withContext(Dispatchers.IO) { runCatching { Media.probe(context, item.uri).hdr }.getOrDefault(false) }
+        }
+        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr)), hdr = true, close = { asking = null }) { spec ->
+            check {
+                store.save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode()))
+                Scheduler.startNow(context)
+            }
+        }
+    }
+
+    val open: (Item) -> Unit = { item ->
+        if (item.status == Status.ENCODING || item.status == Status.PAUSED) inspecting = item.id else scope.launch {
+            val video = withContext(Dispatchers.IO) { Media.library(context).firstOrNull { it.uri == item.uri } }
+            if (video != null) viewing = item to video
+            else Toast.makeText(context, "This video is no longer on the phone", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column {
+        LazyColumn(Modifier.weight(1f), list, PaddingValues(top = LocalTopSpace.current, bottom = 8.dp)) {
+            item("title") {
+                Column {
+                    Title("Queue", back)
+                    if (queue.isEmpty()) {
+                        Text("Nothing is waiting. Pick videos under Videos.")
+                        settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
+                    }
+                }
+            }
+            if (queue.isNotEmpty()) items(shown, key = { it.key }) { line ->
+                when (line) {
+                    is Line.Head -> Column(Modifier.animateItem()) {
+                        if (line.section != Section.NOW) HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(line.section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            if (line.section == Section.NEXT && queue.any { it.urgent && it.status != Status.REVIEW }) {
+                                TextButton(onClick = { Scheduler.finishTonight(context) }) { Text("All to tonight") }
+                            }
+                        }
+                    }
+                    is Line.Empty -> Text(
+                        line.section.empty, Modifier.animateItem().fillMaxWidth().padding(start = 4.dp, bottom = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    is Line.Night -> Column(Modifier.animateItem().padding(top = 8.dp)) {
+                        val tonight = queue.filter { section(it) == Section.TONIGHT && it.status == Status.PLANNED }
+                        Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
+                        if (settings.softwareAtNight) {
+                            Chips(listOf<Pair<String?, String>>(null to "Usual effort") + EFFORTS.map { it to it }, effort) { picked ->
+                                effort = picked
+                                tonight.forEach {
+                                    val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = Tuning.crf(e)) }
+                                    store.save(it.copy(spec = spec?.encode()))
+                                }
+                            }
+                        }
+                        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                Scheduler.startNight(context)
+                                Notifications.cancelEvening(context)
+                                Toast.makeText(context, "Will start once charging and idle", Toast.LENGTH_LONG).show()
+                            }) { Text("Compress tonight") }
+                            TextButton(onClick = { Scheduler.stopNight(context); Notifications.cancelEvening(context) }) { Text("Not tonight") }
+                        }
+                    }
+                    is Line.Video -> {
+                        val item = byId[line.id] ?: return@items
+                        val lifted = held == item.id
+                        val active = running?.takeIf { it.id == item.id }
+                        val ready = item.status == Status.REVIEW
+                        val state = when {
+                            ready -> "Done, saves ${size(item.size - item.outputSize)}"
+                            item.status == Status.PAUSED -> "Paused"
+                            active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
+                            item.urgent -> if (running != null) "Waiting" else "Starting…"
+                            else -> "Once charging and left alone"
+                        }
+                        val place = if (lifted) {
+                            Modifier.zIndex(1f).graphicsLayer { translationY = offset; shadowElevation = 12f }
+                        } else {
+                            Modifier.animateItem()
+                        }
+                        val grip by rememberUpdatedState(item)
+                        val start by rememberUpdatedState({
+                            if (held == null) {
+                                held = grip.id
+                                moving = lines(queue)
+                                offset = 0f
+                                tick(HapticFeedbackConstants.LONG_PRESS)
+                            }
+                        })
+                        val move by rememberUpdatedState({ dy: Float -> offset += dy; follow() })
+                        val end by rememberUpdatedState({ drop() })
+                        // A row can leave the list while held, for instance when its video is done. Put it down then.
+                        DisposableEffect(item.id) { onDispose { if (held == item.id) end() } }
+                        Swipe(
+                            place, enabled = !ready && held == null,
+                            armed = { tick(HapticFeedbackConstants.CONFIRM) },
+                            away = {
+                                if (item.status == Status.ENCODING) {
+                                    confirm = Ask("Remove it from the queue?", "${item.name} stops being compressed.", "Remove") { takeOut(item) }
+                                    false
+                                } else {
+                                    takeOut(item)
+                                    true
+                                }
+                            },
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().background(if (lifted) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)
+                                    .clickable(onClickLabel = "Open") { open(item) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(width = 32.dp, height = 56.dp).then(
+                                        if (ready) Modifier else Modifier.pointerInput(item.id) {
+                                            detectDragGestures(
+                                                onDragStart = { start() },
+                                                onDragEnd = { end() },
+                                                onDragCancel = { end() },
+                                            ) { change, amount -> change.consume(); move(amount.y) }
+                                        },
+                                    ),
+                                    Alignment.CenterStart,
+                                ) {
+                                    if (!ready) Icon(painterResource(R.drawable.ic_drag), "Drag to move", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                QueuePicture(item, if (ready) 1f else active?.done)
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                val paused = item.status == Status.PAUSED
+                                val here = section(item)
+                                fun others(wanted: Section) = ids(lines(queue), wanted).filter { it != item.id }
+                                if (!ready) More(
+                                    listOfNotNull(
+                                        ("Compress now" to { asking = item }).takeIf { !item.urgent && item.status != Status.ENCODING },
+                                        ("Move to tonight" to { Scheduler.finishTonight(context, item.id) }).takeIf { item.urgent },
+                                        ("Move to top" to {
+                                            val next = if (here == Section.NEXT) listOf(item.id) + others(Section.NEXT) else others(Section.NEXT)
+                                            val tonight = if (here == Section.TONIGHT) listOf(item.id) + others(Section.TONIGHT) else others(Section.TONIGHT)
+                                            arrange(context, next, tonight)
+                                        }).takeIf { here != Section.NOW },
+                                        // The one in progress pauses everything; a waiting one is only held back.
+                                        (if (paused) "Resume" else if (item.status == Status.ENCODING) "Pause compressing" else "Hold back") to {
+                                            when {
+                                                item.status == Status.ENCODING -> Scheduler.pause(context)
+                                                !paused -> store.save(item.copy(status = Status.PAUSED))
+                                                else -> Scheduler.resume(context, item.id)
+                                            }
+                                        },
+                                        "Remove" to { takeOut(item) },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(removed != null) {
+            Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Removed from the queue", Modifier.weight(1f))
+                    TextButton(onClick = { undo() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)) { Text("Undo") }
+                }
+            }
+        }
+        Spacer(Modifier.height(LocalDockSpace.current))
+    }
+}
+
+/** A row that can be pushed aside to the left to take it out. */
+@Composable
+private fun Swipe(modifier: Modifier, enabled: Boolean, armed: () -> Unit, away: () -> Boolean, content: @Composable () -> Unit) {
+    var width by remember { mutableIntStateOf(1) }
+    val x = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var past by remember { mutableStateOf(false) }
+    Box(modifier.onSizeChanged { width = it.width }) {
+        if (x.value < 0f) {
+            Box(
+                Modifier.matchParentSize().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(end = 20.dp),
+                Alignment.CenterEnd,
+            ) { Text("Remove", color = MaterialTheme.colorScheme.onErrorContainer) }
+        }
+        Box(
+            Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.draggable(
+                rememberDraggableState { dx ->
+                    scope.launch {
+                        x.snapTo((x.value + dx).coerceAtMost(0f))
+                        val far = abs(x.value) > width * 0.4f
+                        if (far && !past) armed()
+                        past = far
+                    }
+                },
+                Orientation.Horizontal,
+                enabled = enabled,
+                onDragStopped = {
+                    if (past && away()) x.animateTo(-width.toFloat()) else x.animateTo(0f)
+                    past = false
+                },
+            ),
+        ) { content() }
+    }
+}

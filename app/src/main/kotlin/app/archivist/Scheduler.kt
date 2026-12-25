@@ -118,13 +118,14 @@ object Scheduler {
         return Settings(context).held.any { store.byId(it.toLong())?.status == Status.PAUSED }
     }
 
-    fun resume(context: Context) {
+    fun resume(context: Context, only: Long? = null) {
         val store = Store.get(context)
         val settings = Settings(context)
-        val held = settings.held.mapNotNull { store.byId(it.toLong()) }.filter { it.status == Status.PAUSED }
-        held.forEach { store.save(it.copy(status = Status.PLANNED)) }
-        settings.held = emptySet()
-        Notifications.cancelPaused(context)
+        val ids = if (only == null) settings.held else setOf(only.toString())
+        val held = ids.mapNotNull { store.byId(it.toLong()) }.filter { it.status == Status.PAUSED || it.id == only }
+        held.filter { it.status == Status.PAUSED }.forEach { store.save(it.copy(status = Status.PLANNED)) }
+        settings.held = if (only == null) emptySet() else settings.held - ids
+        if (only == null || !paused(context)) Notifications.cancelPaused(context)
         if (held.any { it.urgent }) startNow(context)
         if (held.any { !it.urgent }) startNight(context)
     }

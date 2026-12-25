@@ -81,153 +81,12 @@ fun rememberBatteryCheck(): (() -> Unit) -> Unit {
     }
 }
 
-/** Everything that waits, in order, with what tonight will do. */
-@Composable
-fun Queue(back: () -> Unit) {
-    val context = LocalContext.current
-    val store = Store.get(context)
-    val settings = remember { Settings(context) }
-    // What is on its way comes first.
-    val finished by NightWorker.finished.collectAsState()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val justDone = items(Status.REVIEW).filter { it.id == finished?.id && finished?.fresh(now) == true }
-    val queue = justDone + items(Status.PLANNED, Status.ENCODING, Status.PAUSED).sortedBy { if (it.status == Status.ENCODING) 0 else if (it.onTheWay() != null) 1 else 2 }
-    val tonight = queue.filter { !it.urgent && it.status == Status.PLANNED }
-    val running by NightWorker.running.collectAsState()
-    val check = rememberBatteryCheck()
-    var effort by remember { mutableStateOf<String?>(null) }
-    var asking by remember { mutableStateOf<Item?>(null) }
-    var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
-    inspecting?.let { Inspect(it) { inspecting = null } }
-    // A waiting video opens like it does under Videos.
-    var viewing by remember { mutableStateOf<Pair<Item, Video>?>(null) }
-    viewing?.let { (opened, video) ->
-        Preview(video, store.byId(opened.id), false, select = null, compress = { viewing = null; asking = opened }) { viewing = null }
-    }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            now = System.currentTimeMillis()
-        }
-    }
-    fun swap(a: Item, b: Item) {
-        store.save(a.copy(position = b.position))
-        store.save(b.copy(position = a.position))
-    }
-    asking?.let { item ->
-        // The list does not know which videos are HDR, so the choice is always offered here.
-        val isHdr by produceState(false, item.uri) {
-            value = withContext(Dispatchers.IO) { runCatching { Media.probe(context, item.uri).hdr }.getOrDefault(false) }
-        }
-        HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr)), hdr = true, close = { asking = null }) { spec ->
-            check {
-                store.save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode()))
-                Scheduler.startNow(context)
-            }
-        }
-    }
-    Column {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = LocalTopSpace.current)) {
-            item("title") {
-                Column {
-                    Title("Queue", back)
-                    if (queue.isEmpty()) {
-                        Text("Nothing is waiting. Pick videos under Videos.")
-                        settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
-                    }
-                }
-            }
-            items(queue.size, key = { queue[it].id }) { index ->
-                val item = queue[index]
-                val active = running?.takeIf { it.id == item.id }
-                val ready = item.status == Status.REVIEW
-                val state = when {
-                    ready -> "Done, saves ${size(item.size - item.outputSize)}"
-                    item.status == Status.PAUSED -> "Paused"
-                    active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
-                    item.urgent -> if (running != null) "Up next" else "Starting…"
-                    else -> "Tonight, once charging and left alone"
-                }
-                // A row of its own: a ListItem would add a second side margin.
-                val inside = item.status == Status.ENCODING || item.status == Status.PAUSED
-                Row(
-                    Modifier.animateItem().fillMaxWidth()
-                        .clickable(onClickLabel = if (inside) "Look inside" else "Open") {
-                            if (inside) inspecting = item.id else scope.launch {
-                                val video = withContext(Dispatchers.IO) { Media.library(context).firstOrNull { it.uri == item.uri } }
-                                if (video != null) viewing = item to video
-                                else Toast.makeText(context, "This video is no longer on the phone", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    QueuePicture(item, if (ready) 1f else active?.done)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("$state · ${size(item.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                        val paused = item.status == Status.PAUSED
-                        if (!ready) More(
-                            listOfNotNull(
-                                ("Compress now" to {
-                                    asking = item
-                                }).takeIf { !item.urgent && item.status != Status.ENCODING },
-                                // The one in progress pauses everything; a waiting one is only held back.
-                                (if (paused) "Resume" else if (item.status == Status.ENCODING) "Pause compressing" else "Hold back") to {
-                                    when {
-                                        item.status == Status.ENCODING -> Scheduler.pause(context)
-                                        !paused -> store.save(item.copy(status = Status.PAUSED))
-                                        else -> {
-                                            store.save(item.copy(status = Status.PLANNED))
-                                            if (item.urgent) Scheduler.startNow(context) else Scheduler.startNight(context)
-                                        }
-                                    }
-                                },
-                                ("Finish tonight" to { Scheduler.finishTonight(context, item.id) }).takeIf { item.urgent },
-                                ("Move up" to { swap(item, queue[index - 1]) }).takeIf { index > justDone.size },
-                                ("Move down" to { swap(item, queue[index + 1]) }).takeIf { index < queue.size - 1 },
-                                "Remove" to { store.save(item.copy(status = Status.SKIPPED, note = "You removed it")); Encoder.drop(context, item) },
-                            ),
-                        )
-                }
-            }
-        }
-        if (queue.any { it.urgent && it.status in setOf(Status.PLANNED, Status.ENCODING, Status.PAUSED) }) {
-            OutlinedButton(onClick = { Scheduler.finishTonight(context) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Finish tonight") }
-            Text("Moves the \"compress now\" videos to the night. Finished parts are kept.", style = MaterialTheme.typography.bodySmall)
-        }
-        if (tonight.isNotEmpty()) {
-            Heading("Tonight")
-            Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.")
-            if (settings.softwareAtNight) {
-                Chips(listOf<Pair<String?, String>>(null to "Usual effort") + EFFORTS.map { it to it }, effort) { picked ->
-                    effort = picked
-                    tonight.forEach {
-                        val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = Tuning.crf(e)) }
-                        store.save(it.copy(spec = spec?.encode()))
-                    }
-                }
-            }
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    Scheduler.startNight(context)
-                    Notifications.cancelEvening(context)
-                    Toast.makeText(context, "Will start once charging and idle", Toast.LENGTH_LONG).show()
-                }) { Text("Compress tonight") }
-                TextButton(onClick = { Scheduler.stopNight(context); Notifications.cancelEvening(context) }) { Text("Not tonight") }
-            }
-        }
-    }
-}
-
 /**
  * The picture of a queued video. While it is compressed, the progress runs round it, from the
  * middle of the top edge, and the percentage stands on the picture.
  */
 @Composable
-private fun QueuePicture(item: Item, progress: Float?) {
+fun QueuePicture(item: Item, progress: Float?) {
     val smooth by animateFloatAsState(progress ?: 0f, tween(900, easing = LinearEasing), label = "ring")
     val done = progress?.let { smooth }
     val track = MaterialTheme.colorScheme.outlineVariant
@@ -278,7 +137,7 @@ private fun QueuePicture(item: Item, progress: Float?) {
 
 /** Three dots with less common actions behind them. */
 @Composable
-private fun More(actions: List<Pair<String, () -> Unit>>) {
+fun More(actions: List<Pair<String, () -> Unit>>) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(painterResource(R.drawable.ic_more), "More") }
@@ -628,7 +487,7 @@ private fun Label(text: String) = Text(
 )
 
 /** What decides how long a video takes: its length, its pixels per second and whether it is HDR. */
-private class Length(val millis: Long, val pixels: Float, val hdr: Boolean)
+class Length(val millis: Long, val pixels: Float, val hdr: Boolean)
 
 /**
  * Asks how to compress right now, starting from the last answer. [videos] are length in
@@ -636,7 +495,7 @@ private class Length(val millis: Long, val pixels: Float, val hdr: Boolean)
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) -> Unit) {
+fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) -> Unit) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     val last = remember { settings.nowSpec }

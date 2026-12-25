@@ -1,5 +1,6 @@
 package app.archivist
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -365,8 +366,9 @@ private fun History(title: @Composable () -> Unit) {
                     Status.REJECTED -> "You kept the original"
                     else -> item.note ?: "Skipped"
                 }
-                Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Thumbnail(item.uri, Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(item.name)
                         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

@@ -26,7 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private const val LENGTH_MS = 500L
+// A few frames: enough to see the colours, made in a moment.
+private const val LENGTH_MS = 150L
 
 private fun folder(context: Context) = File(context.cacheDir, "hdrtest")
 

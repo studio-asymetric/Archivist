@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 #include <memory>
+#include "resize.h"
 #include "tone.h"
 #include "x265.h"
 
@@ -13,35 +14,27 @@ struct Encoder {
     x265_picture *in, *out;
     int width, height, depth;
     std::vector<uint8_t> y, u, v;
+    std::unique_ptr<Resizer> luma, chroma;
     std::unique_ptr<ToneMap> tone; // set when HDR is turned into ordinary colours
     std::vector<uint16_t> hy, hu, hv;
     int64_t pts = 0;
     bool key = false;
 };
 
-// Copies one colour plane, shrinking it by averaging when the output is smaller.
+// Copies one colour plane, shrinking it when the output is smaller. [resizer] is kept from frame to frame.
 // 10-bit frames arrive with each value in the upper bits of two bytes (P010), so they are shifted down.
 template <typename T>
-static void plane(const uint8_t *src, int rowStride, int pixelStride, int sw, int sh, T *dst, int dw, int dh) {
+static void plane(std::unique_ptr<Resizer> &resizer, const uint8_t *src, int rowStride, int pixelStride, int sw, int sh, T *dst, int dw, int dh) {
     const int shift = sizeof(T) == 2 ? 6 : 0;
+    if (sw != dw || sh != dh) {
+        if (!resizer || !resizer->fits(sw, sh)) resizer = std::make_unique<Resizer>(sw, sh, dw, dh);
+        resizer->run(src, rowStride, pixelStride, dst, shift, sizeof(T) == 2 ? 1023.f : 255.f);
+        return;
+    }
     for (int y = 0; y < dh; y++) {
-        int y0 = (int64_t) y * sh / dh, y1 = (int64_t) (y + 1) * sh / dh;
-        if (y1 <= y0) y1 = y0 + 1;
+        const uint8_t *s = src + (size_t) y * rowStride;
         T *row = dst + (size_t) y * dw;
-        if (sw == dw && sh == dh) {
-            const uint8_t *s = src + (size_t) y * rowStride;
-            for (int x = 0; x < dw; x++) row[x] = (T) (*(const T *) (s + (size_t) x * pixelStride) >> shift);
-            continue;
-        }
-        for (int x = 0; x < dw; x++) {
-            int x0 = (int64_t) x * sw / dw, x1 = (int64_t) (x + 1) * sw / dw;
-            if (x1 <= x0) x1 = x0 + 1;
-            uint32_t sum = 0;
-            for (int j = y0; j < y1; j++)
-                for (int i = x0; i < x1; i++)
-                    sum += *(const T *) (src + (size_t) j * rowStride + (size_t) i * pixelStride) >> shift;
-            row[x] = (T) (sum / ((x1 - x0) * (y1 - y0)));
-        }
+        for (int x = 0; x < dw; x++) row[x] = (T) (*(const T *) (s + (size_t) x * pixelStride) >> shift);
     }
 }
 
@@ -152,18 +145,18 @@ JNIEXPORT jbyteArray JNICALL Java_app_archivist_X265_encode(JNIEnv *env, jobject
     auto *v = (const uint8_t *) env->GetDirectBufferAddress(vb) + (size_t) (top / 2) * vRow + (size_t) (left / 2) * vPixel;
     int w = e->width, h = e->height;
     if (e->tone) {
-        plane(y, yRow, yPixel, sw, sh, e->hy.data(), w, h);
-        plane(u, uRow, uPixel, sw / 2, sh / 2, e->hu.data(), w / 2, h / 2);
-        plane(v, vRow, vPixel, sw / 2, sh / 2, e->hv.data(), w / 2, h / 2);
+        plane(e->luma, y, yRow, yPixel, sw, sh, e->hy.data(), w, h);
+        plane(e->chroma, u, uRow, uPixel, sw / 2, sh / 2, e->hu.data(), w / 2, h / 2);
+        plane(e->chroma, v, vRow, vPixel, sw / 2, sh / 2, e->hv.data(), w / 2, h / 2);
         e->tone->frame(e->hy.data(), e->hu.data(), e->hv.data(), e->y.data(), e->u.data(), e->v.data(), w, h);
     } else if (e->depth > 8) {
-        plane(y, yRow, yPixel, sw, sh, (uint16_t *) e->y.data(), w, h);
-        plane(u, uRow, uPixel, sw / 2, sh / 2, (uint16_t *) e->u.data(), w / 2, h / 2);
-        plane(v, vRow, vPixel, sw / 2, sh / 2, (uint16_t *) e->v.data(), w / 2, h / 2);
+        plane(e->luma, y, yRow, yPixel, sw, sh, (uint16_t *) e->y.data(), w, h);
+        plane(e->chroma, u, uRow, uPixel, sw / 2, sh / 2, (uint16_t *) e->u.data(), w / 2, h / 2);
+        plane(e->chroma, v, vRow, vPixel, sw / 2, sh / 2, (uint16_t *) e->v.data(), w / 2, h / 2);
     } else {
-        plane(y, yRow, yPixel, sw, sh, e->y.data(), w, h);
-        plane(u, uRow, uPixel, sw / 2, sh / 2, e->u.data(), w / 2, h / 2);
-        plane(v, vRow, vPixel, sw / 2, sh / 2, e->v.data(), w / 2, h / 2);
+        plane(e->luma, y, yRow, yPixel, sw, sh, e->y.data(), w, h);
+        plane(e->chroma, u, uRow, uPixel, sw / 2, sh / 2, e->u.data(), w / 2, h / 2);
+        plane(e->chroma, v, vRow, vPixel, sw / 2, sh / 2, e->v.data(), w / 2, h / 2);
     }
     e->in->planes[0] = e->y.data();
     e->in->planes[1] = e->u.data();

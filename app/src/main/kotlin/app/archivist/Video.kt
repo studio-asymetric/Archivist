@@ -22,6 +22,7 @@ import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.container.Mp4LocationData
 import androidx.media3.container.Mp4OrientationData
 import androidx.media3.container.Mp4TimestampData
+import androidx.media3.effect.LanczosResample
 import androidx.media3.effect.Presentation
 import androidx.media3.muxer.BufferInfo
 import androidx.media3.muxer.Mp4Muxer
@@ -279,6 +280,14 @@ object HardwareEncoder {
         context: Context, source: Uri, target: File, spec: Spec, bitrate: Int, startUs: Long, endUs: Long?,
         progress: (Float) -> Unit,
     ) = withContext(Dispatchers.Main) {
+        // Crisper than the plain resize, which then has nothing left to do. HDR stays with the plain
+        // one until this has been seen working with HDR on a real phone.
+        val sharper = withContext(Dispatchers.IO) {
+            val probe = Media.probe(context, source)
+            val (w, h) = spec.outputSize(probe.width, probe.height)
+            if (w == probe.width && h == probe.height || probe.tenBit || probe.hlg || probe.pq || probe.hdr) null
+            else LanczosResample.scaleToFitWithFlexibleOrientation(maxOf(w, h), minOf(w, h))
+        }
         var running: Transformer? = null
         val poll = launch {
             val holder = ProgressHolder()
@@ -304,7 +313,7 @@ object HardwareEncoder {
             if (endUs != null) clipping.setEndPositionMs(endUs / 1000)
             val item = MediaItem.Builder().setUri(source).setClippingConfiguration(clipping.build()).build()
             val effects = if (spec.shortSide > 0) {
-                Effects(emptyList(), listOf(Presentation.createForShortSide(spec.shortSide)))
+                Effects(emptyList(), listOfNotNull(sharper, Presentation.createForShortSide(spec.shortSide)))
             } else {
                 Effects.EMPTY
             }

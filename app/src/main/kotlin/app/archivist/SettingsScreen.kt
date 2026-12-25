@@ -92,6 +92,7 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 var threshold by remember { mutableFloatStateOf(settings.threshold / 1_000_000f) }
                 Heading("Only large ones: above ${threshold.roundToInt()} Mbit/s")
                 Slider(threshold, { threshold = it; settings.threshold = it.roundToInt() * 1_000_000 }, valueRange = 5f..40f)
+                Text(Rules.LIMIT_WHY, style = MaterialTheme.typography.titleSmall)
                 Text(Rules.limitInWords((threshold.roundToInt()) * 1_000_000), style = MaterialTheme.typography.bodySmall)
             }
 

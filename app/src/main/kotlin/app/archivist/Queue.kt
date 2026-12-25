@@ -500,10 +500,10 @@ fun Queue(review: () -> Unit) {
                     Column(Modifier.animateItem()) {
                         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("After that", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(if (queue.isEmpty()) "Tonight" else "After that", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         }
                         Text(
-                            "Older videos from your folders, newest first, when the ones above are done.",
+                            "Older videos from your folders, newest first" + if (queue.isEmpty()) "." else ", when the ones above are done.",
                             Modifier.padding(start = 4.dp, bottom = 8.dp),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

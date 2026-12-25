@@ -487,6 +487,21 @@ class PipelineTest {
         assertEquals(960 to 720, probe.width to probe.height)
     }
 
+    /** The video chip's sharper resize, also for a video filmed upright. */
+    @Test fun the_video_chip_makes_a_standard_resolution_too() = runBlocking {
+        try {
+            for (rotation in listOf(0, 90)) {
+                software(1280, 960, shortSide = 720)
+                Settings(context).softwareAtNight = false
+                replaceSample(makeVideo(File(context.cacheDir, "chip$rotation.mp4"), 1280, 960, rotation))
+                val probe = Media.probe(context, Uri.fromFile(File(compressed(store.get(Status.PLANNED).single()).output!!)))
+                assertEquals("turned $rotation", listOf(720, 960), listOf(probe.width, probe.height).sorted())
+            }
+        } finally {
+            Settings(context).shortSide = 0
+        }
+    }
+
     @Test fun size_is_predicted_near_the_real_result() = runBlocking {
         val item = software()
         val range = Predictor.predict(context, item, NightWorker.specFor(context, item)).range

@@ -370,6 +370,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                     Text("Videos that use a lot of data for every second. Those shrink the most. You decide where the line is.")
                     Text("Above ${threshold / 1_000_000} Mbit/s", style = MaterialTheme.typography.titleMedium)
                     Slider(threshold / 1_000_000f, { threshold = it.roundToInt() * 1_000_000; settings.threshold = threshold }, valueRange = 5f..40f)
+                    Text(Rules.LIMIT_WHY, style = MaterialTheme.typography.titleSmall)
                     Text(Rules.limitInWords(threshold), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${if (large.size == 1) "1 video" else "${large.size} videos"} on this phone, ${size(large.sumOf { it.size })}",

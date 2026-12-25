@@ -193,7 +193,6 @@ class RulesTest {
     }
 
     @Test fun the_limit_is_said_for_each_size() {
-        val words = Rules.limitInWords(6_000_000)
-        assertTrue(words, "4K above 18" in words && "1080p above 4.5" in words && "720p above 2 Mbit/s" in words)
+        assertEquals("4K: 18 · 1080p: 4.5 · 720p: 2 Mbit/s", Rules.limitInWords(6_000_000))
     }
 }

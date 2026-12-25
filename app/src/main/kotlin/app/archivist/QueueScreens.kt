@@ -3,7 +3,6 @@ package app.archivist
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItem
@@ -347,14 +346,14 @@ fun Library(startWithOlder: Boolean, queued: () -> Unit) {
             LazyVerticalGrid(
                 GridCells.Fixed(2), Modifier.fillMaxSize(), grid,
                 contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = if (picked.isEmpty()) LocalDockSpace.current else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 item("top", { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Title("Videos")
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(!worthwhileOnly, { worthwhileOnly = false; chosen = emptySet() }, { Text("All") })
-                            FilterChip(worthwhileOnly, { worthwhileOnly = true; chosen = emptySet() }, { Text("Worth compressing") })
+                            Tag("All", !worthwhileOnly) { worthwhileOnly = false; chosen = emptySet() }
+                            Tag("Worth compressing", worthwhileOnly) { worthwhileOnly = true; chosen = emptySet() }
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { defining = true }) { Icon(painterResource(R.drawable.ic_gear), "Change what is worth compressing") }
                         }
@@ -604,7 +603,7 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
             if (hdr) HdrToggle(sdr) { sdr = it }
             Button(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), onClick = {
                 val spec = settings.spec(effort != null).copy(
-                    effort = effort ?: settings.effort, crf = Tuning.crf(effort ?: settings.effort), sdr = if (hdr) sdr else last.sdr,
+                    effort = effort ?: settings.effort, crf = settings.crfFor(effort ?: settings.effort), sdr = if (hdr) sdr else last.sdr,
                 )
                 settings.nowSpec = spec
                 // The one moment the user sets the work off themselves.

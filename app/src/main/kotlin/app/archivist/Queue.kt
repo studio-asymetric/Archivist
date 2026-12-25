@@ -356,7 +356,7 @@ fun Queue() {
                             Chips(listOf<Pair<String?, String>>(null to "Usual (${settings.effort.replaceFirstChar { it.uppercase() }})") + EFFORTS.map { it to it }, effort) { picked ->
                                 effort = picked
                                 tonight.forEach {
-                                    val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = Tuning.crf(e)) }
+                                    val spec = picked?.let { e -> settings.spec(true).copy(effort = e, crf = settings.crfFor(e)) }
                                     store.save(it.copy(spec = spec?.encode()))
                                 }
                             }

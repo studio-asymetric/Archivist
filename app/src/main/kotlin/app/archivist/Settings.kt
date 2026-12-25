@@ -14,9 +14,17 @@ class Settings(context: Context) {
         get() = prefs.getString("effortChoice", null)?.takeIf { it in EFFORTS } ?: RECOMMENDED_EFFORT
         set(v) = prefs.edit().putString("effortChoice", v).apply()
 
-    /** Follows the effort. Only tests override it. */
+    /** The quality slider, given as the number used at "fast". */
+    var quality: Int
+        get() = prefs.getInt("qualityRf", RECOMMENDED_QUALITY).coerceIn(QUALITY_RANGE)
+        set(v) = prefs.edit().putInt("qualityRf", v).apply()
+
+    /** The number for [effort] at the chosen quality: slower efforts keep their distance. */
+    fun crfFor(effort: String) = Tuning.crf(effort) + (quality - RECOMMENDED_QUALITY)
+
+    /** Follows effort and quality. Only tests override it. */
     var crf: Float
-        get() = prefs.getFloat("quality", Tuning.crf(effort))
+        get() = prefs.getFloat("quality", crfFor(effort))
         set(v) = prefs.edit().putFloat("quality", v).apply()
 
     var shortSide: Int

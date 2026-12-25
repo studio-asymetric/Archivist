@@ -93,6 +93,8 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 if (settings.softwareAtNight) {
                     EffortChoice(settings) { changed(it) }
                     Line()
+                    Quality(settings)
+                    Line()
                 }
                 HdrToggle(settings.hdrToSdr) { changed { settings.hdrToSdr = it } }
                 Line()
@@ -278,6 +280,33 @@ private fun Advanced(settings: Settings, changed: (() -> Unit) -> Unit) {
 
     Heading("Resolution")
     Chips(RESOLUTIONS, settings.shortSide) { changed { settings.shortSide = it } }
+}
+
+/** The same number as HandBrake's quality slider, with better picture to the right. */
+@Composable
+private fun Quality(settings: Settings) {
+    var picked by remember { mutableFloatStateOf(settings.quality.toFloat()) }
+    val rf = picked.roundToInt()
+    Heading("Quality: RF $rf" + if (rf == RECOMMENDED_QUALITY) " (recommended)" else "")
+    Slider(
+        -picked, { picked = -it; settings.quality = picked.roundToInt() },
+        valueRange = -QUALITY_RANGE.last.toFloat()..-QUALITY_RANGE.first.toFloat(),
+        steps = QUALITY_RANGE.last - QUALITY_RANGE.first - 1,
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Smaller files", style = MaterialTheme.typography.bodySmall)
+        Text("Better picture", style = MaterialTheme.typography.bodySmall)
+    }
+    Text(
+        "Works like HandBrake's RF: a lower number keeps more detail. $RECOMMENDED_QUALITY is recommended, " +
+            "because the picture stays close to the original and the space saved is worth it. " +
+            "HandBrake's usual 22 keeps a little more, but files come out roughly a quarter larger.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (rf != RECOMMENDED_QUALITY) TextButton(onClick = {
+        picked = RECOMMENDED_QUALITY.toFloat()
+        settings.quality = RECOMMENDED_QUALITY
+    }) { Text("Back to recommended") }
 }
 
 @Composable

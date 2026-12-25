@@ -124,13 +124,19 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, download
 /** Switches between the two halves of one place. */
 @Composable
 fun Halves(first: String, second: String, onSecond: Boolean, pick: (Boolean) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(first, second).forEachIndexed { i, label ->
-            SegmentedButton(
-                selected = onSecond == (i == 1),
-                onClick = { pick(i == 1) },
-                shape = SegmentedButtonDefaults.itemShape(i, 2),
-            ) { Text(label) }
-        }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tag(first, !onSecond) { pick(false) }
+        Tag(second, onSecond) { pick(true) }
+    }
+}
+
+/** A tag to filter by: a plain grey block, solid when it is the one in use. */
+@Composable
+fun Tag(label: String, on: Boolean, pick: () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val ground by animateColorAsState(if (on) colours.primary else colours.surfaceVariant, label = "tag")
+    val ink by animateColorAsState(if (on) colours.onPrimary else colours.onSurface, label = "ink")
+    Surface(selected = on, onClick = pick, shape = RoundedCornerShape(8.dp), color = ground, contentColor = ink) {
+        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelLarge)
     }
 }

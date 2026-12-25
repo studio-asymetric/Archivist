@@ -4,6 +4,10 @@ package app.archivist
 val EFFORTS = listOf("fast", "medium", "slow", "slower")
 const val RECOMMENDED_EFFORT = "fast"
 
+/** HandBrake's kind of quality number (RF), as set at "fast". Lower keeps more detail. */
+const val RECOMMENDED_QUALITY = 24
+val QUALITY_RANGE = 18..28
+
 /**
  * One picture target for everything; effort only changes how long it takes and how small the file
  * gets. The numbers come from measurements: speed on a Pixel 9 (HDR 1080p clip), likeness by SSIM
@@ -11,7 +15,7 @@ const val RECOMMENDED_EFFORT = "fast"
  */
 object Tuning {
     /**
-     * x265's quality number that reaches the target at this effort. Never shown to the user.
+     * x265's quality number that reaches the target at this effort. The quality setting moves it.
      * The same number gives a better but larger picture at slower efforts, so they get a higher one.
      * Measured on 13 videos: at these numbers every effort gives the same picture on average
      * (SSIM within 0.2 dB, on the better side).

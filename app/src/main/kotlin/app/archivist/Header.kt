@@ -94,16 +94,15 @@ fun Header(scroll: HeaderScroll, name: Boolean, backdrop: Backdrop) {
         if (blurs) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = scroll.deep }) {
                 // Each step blurs more and ends higher: strength of the blur, then where it fades out.
-                Blurred(backdrop, 0.8f, 8f, 36f) { edge() }
-                Blurred(backdrop, 1.7f, -4f, 24f) { edge() }
-                Blurred(backdrop, 3.4f, -18f, 12f) { edge() }
-                Blurred(backdrop, 6.5f, -34f, 0f) { edge() }
+                Blurred(backdrop, 1f, -4f, 24f) { edge() }
+                Blurred(backdrop, 1.8f, -18f, 12f) { edge() }
+                Blurred(backdrop, 3f, -34f, 0f) { edge() }
             }
         }
         // A light tint of the page on top. Without blur it has to do the whole job.
         Box(
             Modifier.matchParentSize().graphicsLayer { alpha = scroll.deep }.drawBehind {
-                val strength = if (blurs) 0.4f else 0.85f
+                val strength = if (blurs) 0.25f else 0.75f
                 val colours = List(13) { val t = it / 12f; page.copy(alpha = strength * (1 - t * t * t * (t * (t * 6 - 15) + 10))) }
                 val end = if (blurs) 32.dp else 26.dp
                 drawRect(Brush.verticalGradient(colours, startY = edge() - 36.dp.toPx(), endY = edge() + end.toPx()))

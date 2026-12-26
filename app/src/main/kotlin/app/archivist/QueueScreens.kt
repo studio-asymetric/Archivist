@@ -757,7 +757,7 @@ fun HowNow(videos: List<Length>, hdr: Boolean, close: () -> Unit, start: (Spec) 
 }
 
 /** Short sides offered in "Compress now", where smaller than the video's own. */
-private val SMALLER = listOf(2160, 1440, 1080, 720, 480)
+internal val SMALLER = listOf(2160, 1440, 1080, 720, 480)
 
 private const val CHECKING = "Estimating saved space"
 private const val NOT_WORTH = "not worth compressing"

@@ -324,10 +324,12 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                                 throw Skip("Would save only about ${forecast.savedPercent.coerceAtLeast(0)} %")
                             }
                         }
-                        // From here on it keeps the number it is being made with.
+                        // From here on it keeps the number it is being made with. Its parts are filed under
+                        // exactly these settings, so that the next turn finds them.
+                        val kept = spec.copy(auto = false)
                         store.byId(item.id)?.takeIf { it.status == Status.ENCODING }
-                            ?.let { store.save(it.copy(spec = spec.copy(auto = false).encode())) }
-                        Encoder.compress(context, item, spec) {
+                            ?.let { store.save(it.copy(spec = kept.encode())) }
+                        Encoder.compress(context, item, kept) {
                             // Finished sections are skipped at once; the estimate counts from there.
                             // Only in the first moments: moved along for ever, it left nothing to judge the pace by.
                             if (from < 0) {

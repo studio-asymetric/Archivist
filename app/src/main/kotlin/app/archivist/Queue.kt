@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.draggable
@@ -35,6 +36,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -151,6 +154,8 @@ fun Queue(review: () -> Unit) {
     var removed by remember { mutableStateOf<Item?>(null) }
     // New videos join the list while it is looked at, and the older ones that follow are named.
     var looked by remember { mutableIntStateOf(0) }
+    // Each waiting video shows its own effort and size, to be changed.
+    var editing by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         looked++
         onPauseOrDispose { }
@@ -351,7 +356,12 @@ fun Queue(review: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current + 8.dp)) {
             item("title") {
                 Column {
-                    Title("Queue")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { Title("Queue") }
+                        if (queue.any { it.status != Status.ENCODING && it.id != starting }) {
+                            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Edit queue") }
+                        }
+                    }
                     if (queue.isEmpty() && unchecked.isEmpty() && later.isEmpty()) {
                         val go = LocalGo.current
                         Text("Nothing is waiting.")
@@ -442,8 +452,11 @@ fun Queue(review: () -> Unit) {
                         val end by rememberUpdatedState({ drop() })
                         // A row can leave the list while held, for instance when its video is done. Put it down then.
                         DisposableEffect(item.id) { onDispose { if (held == item.id) end() } }
+                        // The one in progress keeps what it is being made with.
+                        val tunable = editing && item.status != Status.ENCODING && item.id != starting
                         Swipe(
-                            place, enabled = held == null,
+                            // Sliding a slider must not take the video out.
+                            place, enabled = held == null && !editing,
                             armed = { tick(HapticFeedbackConstants.CONFIRM) },
                             away = {
                                 if (item.status == Status.ENCODING) {
@@ -455,8 +468,9 @@ fun Queue(review: () -> Unit) {
                                 }
                             },
                         ) {
+                            Column(Modifier.background(if (lifted) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)) {
                             Row(
-                                Modifier.fillMaxWidth().background(if (lifted) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)
+                                Modifier.fillMaxWidth()
                                     .clickable(onClickLabel = "Open") { open(item) }
                                     .padding(horizontal = EDGE, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -480,7 +494,7 @@ fun Queue(review: () -> Unit) {
                                     Facts(listOfNotNull(state, size(item.size)).joinToString(" · "), plan?.times?.get(item.id).takeIf { active == null })
                                     if (item.id == starting) LinearProgressIndicator(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(3.dp))
                                     // Only what is most often wanted here; the rest is behind the dots.
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!editing) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         fun press(run: () -> Unit): () -> Unit = { tick(HapticFeedbackConstants.CONFIRM); run() }
                                         when {
                                             item.status == Status.ENCODING -> Action("Pause", press { Scheduler.pause(context) })
@@ -513,6 +527,14 @@ fun Queue(review: () -> Unit) {
                                         "Remove" to { takeOut(item) },
                                     ),
                                 )
+                            }
+                            AnimatedVisibility(tunable) {
+                                Tune(item, settings) { spec ->
+                                    tick(HapticFeedbackConstants.CLOCK_TICK)
+                                    store.byId(item.id)?.takeIf { it.status != Status.ENCODING }
+                                        ?.let { store.save(it.copy(spec = spec.encode())) }
+                                }
+                            }
                             }
                         }
                     }
@@ -562,6 +584,58 @@ fun Queue(review: () -> Unit) {
             }
         }
     }
+}
+
+/** One video's effort and size, side by side. Further right is slower work and more picture. */
+@Composable
+private fun Tune(item: Item, settings: Settings, changed: (Spec) -> Unit) {
+    val context = LocalContext.current
+    val spec = NightWorker.specFor(context, item)
+    val short = minOf(item.width, item.height)
+    val sizes = SMALLER.filter { it < short * 0.95f }.sorted() + 0
+    val size = sizes.indexOf(spec.shortSide).takeIf { it >= 0 } ?: sizes.lastIndex
+    val effort = if (spec.software) EFFORTS.indexOf(spec.effort) + 1 else 0
+    // What was made better than usual by hand stays that much better.
+    fun set(software: Boolean, wanted: String, shortSide: Int) {
+        fun usual(s: Spec) = s.outputSize(item.width, item.height).let { (w, h) -> settings.crfFor(s.effort, Size.of(minOf(w, h))) }
+        val offset = if (spec.auto) 0f else spec.crf - usual(spec)
+        val next = spec.copy(software = software, effort = wanted, shortSide = shortSide)
+        changed(next.copy(crf = usual(next) + offset, auto = offset == 0f))
+    }
+    // Kept in from the right edge, where a drag means "back" to Android.
+    Column(Modifier.padding(start = EDGE + 32.dp, end = EDGE + 12.dp, bottom = 8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Dial(Modifier.weight(1f), effort, EFFORTS.size + 1, { if (it == 0) "Video chip" else EFFORTS[it - 1].replaceFirstChar(Char::uppercase) }) {
+                set(it > 0, if (it == 0) spec.effort else EFFORTS[it - 1], spec.shortSide)
+            }
+            Dial(Modifier.weight(1f), size, sizes.size, { sizes[it].let { s -> if (s == 0) "${short}p, as it is" else if (s == 2160) "4K" else "${s}p" } }) {
+                set(spec.software, spec.effort, sizes[it])
+            }
+        }
+        if (Encoder.parts(context, item)?.files?.isNotEmpty() == true) {
+            Text("A change starts this one over.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A slider over [count] choices, named above it while it is moved, stored when let go. */
+@Composable
+private fun Dial(modifier: Modifier, at: Int, count: Int, name: (Int) -> String, picked: (Int) -> Unit) = Column(modifier) {
+    var place by remember(at, count) { mutableFloatStateOf(at.toFloat()) }
+    val here = place.roundToInt().coerceIn(0, count - 1)
+    Text(name(here), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    Slider(
+        place, { place = it },
+        Modifier.systemGestureExclusion().semantics { stateDescription = name(here) },
+        enabled = count > 1,
+        valueRange = 0f..(count - 1).coerceAtLeast(1).toFloat(),
+        steps = (count - 2).coerceAtLeast(0),
+        onValueChangeFinished = {
+            place = place.roundToInt().toFloat()
+            val chosen = place.roundToInt().coerceIn(0, count - 1)
+            if (chosen != at) picked(chosen)
+        },
+    )
 }
 
 /** What a row says about its video, with its working time small behind it. */

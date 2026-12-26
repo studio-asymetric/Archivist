@@ -1,5 +1,6 @@
 package app.archivist
 
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.tween
@@ -106,6 +107,16 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
             context.startActivity(ask)
         }
     }
+    // Android may check the app for a minute or more. Tapping again in that time would start it
+    // over, so the button waits, and only much later offers Android's question once more.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(state, Phone.returns) {
+        slow = false
+        if ((state as? Installer.State.Handed)?.ask != null) {
+            delay(90_000)
+            slow = true
+        }
+    }
     // Back from Android's settings with the permission: carry straight on.
     LaunchedEffect(Phone.returns) {
         if (state == Installer.State.Allow && context.packageManager.canRequestPackageInstalls()) Installer.start(context, update)
@@ -137,7 +148,10 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                     val note = when (now) {
                         is Installer.State.Loading -> "Downloading, ${(now.done * 100).toInt()} %"
                         Installer.State.Allow -> "Android first needs your OK for Archivist to install its updates."
-                        is Installer.State.Handed -> "Confirm the update in Android's window."
+                        is Installer.State.Handed ->
+                            if (slow) "Still not installed. Android's question can be opened again."
+                            else "Android is installing it. If it asks, tap Update. If it offers to scan the app, tap Scan app, then Install. A scan can take a minute."
+                        is Installer.State.Ready -> now.why
                         is Installer.State.Failed -> now.why
                         else -> null
                     }
@@ -146,12 +160,20 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                         val done by animateFloatAsState(now.done, tween(300, easing = LinearEasing), label = "download")
                         LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth().padding(end = 8.dp))
                     }
+                    if (now is Installer.State.Handed && !slow) LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
                         val allow = now == Installer.State.Allow
                         Button(
-                            onClick = { if (allow) Installer.allow(context) else Installer.start(context, update) },
-                            enabled = now !is Installer.State.Loading,
+                            onClick = {
+                                val ask = (now as? Installer.State.Handed)?.ask
+                                when {
+                                    allow -> Installer.allow(context)
+                                    ask != null && Installer.waiting(context) -> { slow = false; context.startActivity(ask) }
+                                    else -> Installer.start(context, update)
+                                }
+                            },
+                            enabled = now !is Installer.State.Loading && (now !is Installer.State.Handed || slow),
                         ) {
                             Text(
                                 when (now) {
@@ -159,7 +181,8 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                                     is Installer.State.Loading -> "Downloading…"
                                     Installer.State.Allow -> "Allow"
                                     is Installer.State.Failed -> "Try again"
-                                    else -> "Install"
+                                    is Installer.State.Handed -> if (slow) "Open it again" else "Installing…"
+                                    is Installer.State.Ready -> "Install"
                                 },
                             )
                         }

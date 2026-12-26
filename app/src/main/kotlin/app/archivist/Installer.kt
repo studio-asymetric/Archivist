@@ -25,12 +25,19 @@ object Installer {
         data object Allow : State
         /** Handed to Android. [ask] is its question to the person, once it has one. */
         data class Handed(val ask: Intent? = null) : State
-        /** The question was put away. */
-        data object Ready : State
+        /** The question was put away, or Android stopped the install. The download is kept. */
+        data class Ready(val why: String? = null) : State
         data class Failed(val why: String) : State
     }
 
     val state = MutableStateFlow<State>(State.Idle)
+
+    /** The hand-over Android is working on. Answers about older ones say nothing new. */
+    @Volatile var session = -1
+        private set
+
+    /** Whether Android still has it, so its question can be shown again without starting over. */
+    fun waiting(context: Context) = session >= 0 && context.packageManager.packageInstaller.getSessionInfo(session) != null
 
     private fun folder(context: Context) = File(context.cacheDir, "update")
     private fun file(context: Context, update: Update) = File(folder(context), "archivist-${update.version}.apk")
@@ -100,6 +107,7 @@ object Installer {
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(context.packageName)
                 val id = installer.createSession(params)
+                session = id
                 installer.openSession(id).use { session ->
                     session.openWrite("app", 0, apk.length()).use { out ->
                         apk.inputStream().use { it.copyTo(out) }
@@ -131,6 +139,8 @@ object Installer {
 
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val about = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (Installer.session >= 0 && about != Installer.session) return
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
@@ -138,11 +148,19 @@ class InstallReceiver : BroadcastReceiver() {
                 Installer.state.value = Installer.State.Handed(ask)
             }
             PackageInstaller.STATUS_SUCCESS -> Installer.state.value = Installer.State.Idle
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.state.value = Installer.State.Ready
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Installer.state.value =
+                Installer.State.Ready("It was not installed. Tap Install to try again; nothing is downloaded twice.")
             else -> {
                 Report.add(context, "The update was not installed: status $status")
-                Installer.clean(context)
-                Installer.state.value = Installer.State.Failed("Android could not install it. Try again.")
+                // Only a damaged file is worth fetching again.
+                if (status == PackageInstaller.STATUS_FAILURE_INVALID) Installer.clean(context)
+                Installer.state.value = Installer.State.Failed(
+                    if (status == PackageInstaller.STATUS_FAILURE_BLOCKED) {
+                        "Android blocked the install. Try again, and if it offers to scan the app, tap Scan app, then Install."
+                    } else {
+                        "Android could not install it. Try again."
+                    },
+                )
             }
         }
     }

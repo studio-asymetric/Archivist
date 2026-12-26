@@ -124,6 +124,9 @@ fun Preview(
     val pager = rememberPagerState(videos.indexOfFirst { it.uri == video.uri }.coerceAtLeast(0)) { videos.size }
     LaunchedEffect(pager.settledPage) { videos.getOrNull(pager.settledPage)?.takeIf { it.uri != video.uri }?.let(show) }
     testFrom?.let { HdrTest(video, it) { testFrom = null } }
+    // A video waiting in the queue has its two sliders here too, and they need room.
+    var tuned by remember(video.uri) { mutableStateOf(0.dp) }
+    val waiting = item?.takeIf { it.status == Status.PLANNED || it.status == Status.PAUSED }
     // The explanation of a video left alone needs room above the buttons.
     var explained by remember(video.uri) { mutableStateOf(0.dp) }
     val density = LocalDensity.current
@@ -166,7 +169,7 @@ fun Preview(
         MaterialTheme(darkColorScheme(primary = Color(0xFFCDB5FF), onPrimary = Color(0xFF35008A), surface = Color(0xFF141414)), typography = MaterialTheme.typography) {
             BottomSheetScaffold(
                 scaffoldState = sheet,
-                sheetPeekHeight = 200.dp + explained + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                sheetPeekHeight = 200.dp + explained + (if (waiting != null) tuned + 56.dp else 0.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 sheetDragHandle = null,
                 sheetContainerColor = Color.Transparent,
                 sheetShadowElevation = 0.dp,
@@ -240,6 +243,17 @@ fun Preview(
                                 { player.playWhenReady = !player.playWhenReady }, Modifier.padding(end = 12.dp, top = 6.dp, bottom = 6.dp),
                                 sliding = { player.setScrubbingModeEnabled(it) },
                             )
+                        }
+                        if (waiting != null) {
+                            Surface(
+                                Modifier.onSizeChanged { tuned = with(density) { it.height.toDp() } }.padding(horizontal = 12.dp).padding(bottom = 10.dp),
+                                shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White,
+                            ) {
+                                Tune(waiting, remember { Settings(context) }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { spec ->
+                                    val store = Store.get(context)
+                                    store.byId(waiting.id)?.takeIf { it.status != Status.ENCODING }?.let { store.save(it.copy(spec = spec.encode())) }
+                                }
+                            }
                         }
                         Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             // What is finished leads on to where it goes next.

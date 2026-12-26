@@ -359,7 +359,7 @@ fun Queue(review: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { Title("Queue") }
                         if (queue.any { it.status != Status.ENCODING && it.id != starting }) {
-                            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Edit queue") }
+                            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Effort & resolution") }
                         }
                     }
                     if (queue.isEmpty() && unchecked.isEmpty() && later.isEmpty()) {
@@ -529,7 +529,7 @@ fun Queue(review: () -> Unit) {
                                 )
                             }
                             AnimatedVisibility(tunable) {
-                                Tune(item, settings) { spec ->
+                                Tune(item, settings, Modifier.padding(start = EDGE + 32.dp, end = EDGE + 12.dp, bottom = 8.dp)) { spec ->
                                     tick(HapticFeedbackConstants.CLOCK_TICK)
                                     store.byId(item.id)?.takeIf { it.status != Status.ENCODING }
                                         ?.let { store.save(it.copy(spec = spec.encode())) }
@@ -588,7 +588,7 @@ fun Queue(review: () -> Unit) {
 
 /** One video's effort and size, side by side. Further right is slower work and more picture. */
 @Composable
-private fun Tune(item: Item, settings: Settings, changed: (Spec) -> Unit) {
+internal fun Tune(item: Item, settings: Settings, modifier: Modifier, changed: (Spec) -> Unit) {
     val context = LocalContext.current
     val spec = NightWorker.specFor(context, item)
     val short = minOf(item.width, item.height)
@@ -602,8 +602,8 @@ private fun Tune(item: Item, settings: Settings, changed: (Spec) -> Unit) {
         val next = spec.copy(software = software, effort = wanted, shortSide = shortSide)
         changed(next.copy(crf = usual(next) + offset, auto = offset == 0f))
     }
-    // Kept in from the right edge, where a drag means "back" to Android.
-    Column(Modifier.padding(start = EDGE + 32.dp, end = EDGE + 12.dp, bottom = 8.dp)) {
+    // Callers keep it in from the screen's edges, where a drag means "back" to Android.
+    Column(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Dial(Modifier.weight(1f), effort, EFFORTS.size + 1, { if (it == 0) "Video chip" else EFFORTS[it - 1].replaceFirstChar(Char::uppercase) }) {
                 set(it > 0, if (it == 0) spec.effort else EFFORTS[it - 1], spec.shortSide)

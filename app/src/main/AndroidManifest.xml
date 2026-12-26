@@ -14,7 +14,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:ignore="BatteryLife" />
 
-    <!-- Only to ask GitHub whether there is a newer version (Updates.kt). Videos never leave the phone. -->
+    <!-- To install a new version that the person chose to download (Installer.kt). Android asks them first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- To ask GitHub for a newer version and download it (Updates.kt), and to send reports. Videos never leave the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -38,6 +41,8 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver android:name=".InstallReceiver" android:exported="false" />
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

@@ -219,13 +219,12 @@ object Notifications {
         val manager = manager(context)
         if (!manager.areNotificationsEnabled()) return false
         manager.createNotificationChannel(NotificationChannel("news", "New versions", NotificationManager.IMPORTANCE_DEFAULT))
-        val page = Intent(Intent.ACTION_VIEW, Uri.parse(Updates.release(update)))
         manager.notify(
             NEWS,
             builder(context, "news")
                 .setContentTitle("Archivist ${update.version} is ready")
                 .setContentText("Tap to get the new version.")
-                .setContentIntent(PendingIntent.getActivity(context, NEWS, page, PendingIntent.FLAG_IMMUTABLE))
+                .setContentIntent(open(context, "home"))
                 .setAutoCancel(true)
                 .build(),
         )

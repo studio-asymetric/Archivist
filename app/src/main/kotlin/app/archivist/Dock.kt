@@ -1,5 +1,10 @@
 package app.archivist
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateContentSize
 import android.os.Build
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,7 +94,22 @@ fun Dock(screen: String, backdrop: Backdrop, go: (String) -> Unit) {
  * It covers nothing for good: pages leave room for it, and "Later" puts it away.
  */
 @Composable
-fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, download: () -> Unit, later: () -> Unit) {
+fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: () -> Unit) {
+    val context = LocalContext.current
+    val state by Installer.state.collectAsState()
+    // Android's question comes up by itself, once.
+    var asked by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(state) {
+        val ask = (state as? Installer.State.Handed)?.ask ?: return@LaunchedEffect
+        if (asked != System.identityHashCode(ask)) {
+            asked = System.identityHashCode(ask)
+            context.startActivity(ask)
+        }
+    }
+    // Back from Android's settings with the permission: carry straight on.
+    LaunchedEffect(Phone.returns) {
+        if (state == Installer.State.Allow && context.packageManager.canRequestPackageInstalls()) Installer.start(context, update)
+    }
     val colours = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
     Surface(
@@ -112,9 +132,38 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, download
                         update.news.forEach { Text("•  $it", style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
-                    Button(onClick = download) { Text("Download") }
+                Column(Modifier.animateContentSize(quick(220)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val now = state
+                    val note = when (now) {
+                        is Installer.State.Loading -> "Downloading, ${(now.done * 100).toInt()} %"
+                        Installer.State.Allow -> "Android first needs your OK for Archivist to install its updates."
+                        is Installer.State.Handed -> "Confirm the update in Android's window."
+                        is Installer.State.Failed -> now.why
+                        else -> null
+                    }
+                    if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = if (now is Installer.State.Failed) colours.error else colours.onSurface)
+                    if (now is Installer.State.Loading) {
+                        val done by animateFloatAsState(now.done, tween(300, easing = LinearEasing), label = "download")
+                        LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth().padding(end = 8.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
+                        val allow = now == Installer.State.Allow
+                        Button(
+                            onClick = { if (allow) Installer.allow(context) else Installer.start(context, update) },
+                            enabled = now !is Installer.State.Loading,
+                        ) {
+                            Text(
+                                when (now) {
+                                    Installer.State.Idle -> "Download and install"
+                                    is Installer.State.Loading -> "Downloading…"
+                                    Installer.State.Allow -> "Allow"
+                                    is Installer.State.Failed -> "Try again"
+                                    else -> "Install"
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

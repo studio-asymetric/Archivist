@@ -18,7 +18,9 @@ data class Update(val version: String, val news: List<String> = emptyList())
 
 /**
  * Asks GitHub, each time the app is opened and once a day by itself, whether there is a newer release,
- * and says so once per version in a notification. It sends nothing about the phone or its videos, never downloads or installs anything, and stays silent when it cannot tell.
+ * and says so once per version in a notification. It sends nothing about the
+ * phone or its videos, downloads nothing until the person asks ([Installer]), and stays silent when
+ * it cannot tell.
  */
 object Updates {
     private const val LATEST = "https://api.github.com/repos/studio-asymetric/Archivist/releases/latest"
@@ -61,7 +63,7 @@ object Updates {
         return update.takeUnless { tag == prefs.getString("dismissed", null) }
     }
 
-    /** The new app file itself; the browser downloads it and Android offers to install it. */
+    /** The new app file itself. */
     fun download(update: Update) = "https://github.com/studio-asymetric/Archivist/releases/download/v${update.version}/archivist.apk"
 
     /** The page of that release, with the file to install. */

@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 shown.value?.let {
                                     val measured = Modifier.onSizeChanged { size -> panelHeight = with(density) { size.height.toDp() } }
-                                    UpdatePanel(it, backdrop, measured, download = { open(this@MainActivity, Intent.ACTION_VIEW, Updates.download(it)) }) {
+                                    UpdatePanel(it, backdrop, measured) {
                                         Updates.dismiss(app, it)
                                         update = null
                                     }

@@ -175,6 +175,7 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                     val note = when (now) {
                         is Installer.State.Loading -> "Downloading, ${(now.done * 100).toInt()} %"
                         Installer.State.Allow -> "Android first needs your OK for Archivist to install its updates."
+                        Installer.State.Saving -> "Saving where your video is, so it carries on from exactly there."
                         is Installer.State.Handed ->
                             if (slow) "Still not installed. Android's question can be opened again."
                             else "Android is installing it. If it asks, tap Update. If it offers to scan the app, tap Scan app, then Install. A scan can take a minute."
@@ -187,7 +188,7 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                         val done by animateFloatAsState(now.done, tween(300, easing = LinearEasing), label = "download")
                         LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth().padding(end = 8.dp))
                     }
-                    if (now is Installer.State.Handed && !slow) LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 8.dp))
+                    if (now == Installer.State.Saving || now is Installer.State.Handed && !slow) LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton(onClick = later, colors = ButtonDefaults.textButtonColors(contentColor = colours.onSurfaceVariant)) { Text("Later") }
                         val allow = now == Installer.State.Allow
@@ -200,13 +201,14 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                                     else -> Installer.start(context, update)
                                 }
                             },
-                            enabled = now !is Installer.State.Loading && (now !is Installer.State.Handed || slow),
+                            enabled = now !is Installer.State.Loading && now != Installer.State.Saving && (now !is Installer.State.Handed || slow),
                         ) {
                             Text(
                                 when (now) {
                                     Installer.State.Idle -> "Download and install"
                                     is Installer.State.Loading -> "Downloading…"
                                     Installer.State.Allow -> "Allow"
+                                    Installer.State.Saving -> "Saving…"
                                     is Installer.State.Failed -> "Try again"
                                     is Installer.State.Handed -> if (slow) "Open it again" else "Installing…"
                                     is Installer.State.Ready -> "Install"

@@ -244,6 +244,10 @@ class AlarmReceiver : BroadcastReceiver() {
                             Installer.clean(app)
                         }
                         if (Settings(app).setupDone) {
+                            // What an update or a restart cut off carries on without waiting to be asked.
+                            val waiting = Store.get(app).get(Status.PLANNED, Status.ENCODING)
+                            if (waiting.any { it.urgent }) Scheduler.ensureNow(app)
+                            if (waiting.any { !it.urgent } && Night.isNow(app)) Scheduler.startNight(app)
                             Scheduler.scheduleEvening(app)
                             ChargeWorker.schedule(app)
                         }

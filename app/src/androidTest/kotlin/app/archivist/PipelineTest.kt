@@ -518,7 +518,38 @@ class PipelineTest {
             // The next turn carries on behind it instead of starting over.
             assertEquals(expected.size - 1, make(cut))
             assertEquals(expected, times(File(cut.path + ".tmp")))
+
+            // Held for an update: what is made is saved at the next frame, and nothing is lost.
+            Encoder.pieceMs = 150_000
+            Encoder.hold = true
+            val saved = File(dir, "section-00002")
+            val waiting = launch(kotlinx.coroutines.Dispatchers.Default) {
+                Encoder.inPieces(saved, 0, end) { piece, from, pause ->
+                    SoftwareEncoder.section(context, video, piece, spec, 30, from, end, probe, pause) {}
+                }
+            }
+            kotlinx.coroutines.delay(500)
+            // Held before it began: not a frame made.
+            assertTrue(dir.list()!!.none { it.startsWith("piece-section-00002-") })
+            Encoder.hold = false
+            waiting.join()
+            var asked = false
+            val again = File(dir, "section-00003")
+            val held = launch(kotlinx.coroutines.Dispatchers.Default) {
+                Encoder.inPieces(again, 0, end) { piece, from, pause ->
+                    SoftwareEncoder.section(context, video, piece, spec, 30, from, end, probe, pause) {
+                        // As if Install were tapped a few frames in.
+                        if (!asked) { asked = true; Encoder.hold = true }
+                    }
+                }
+            }
+            while (!asked || Encoder.busy) kotlinx.coroutines.delay(50)
+            assertEquals(1, dir.list()!!.count { it.startsWith("piece-section-00003-") && !it.endsWith(".tmp") })
+            Encoder.hold = false
+            held.join()
+            assertEquals(expected, times(File(again.path + ".tmp")))
         } finally {
+            Encoder.hold = false
             Encoder.pieceMs = 150_000
             Encoder.turnEnds = Long.MAX_VALUE
             Encoder.turnOver = {}

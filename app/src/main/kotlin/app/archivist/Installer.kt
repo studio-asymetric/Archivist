@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import java.io.File
 import java.net.HttpURLConnection
@@ -23,6 +26,8 @@ object Installer {
         data class Loading(val done: Float) : State
         /** Android needs to be told once that Archivist may install its own updates. */
         data object Allow : State
+        /** Letting the video being compressed save where it is first. */
+        data object Saving : State
         /** Handed to Android. [ask] is its question to the person, once it has one. */
         data class Handed(val ask: Intent? = null) : State
         /** The question was put away, or Android stopped the install. The download is kept. */
@@ -99,8 +104,18 @@ object Installer {
             state.value = State.Allow
             return
         }
-        state.value = State.Handed()
+        state.value = State.Saving
         thread {
+            // What is compressing carries on from exactly here once the new version runs.
+            Encoder.hold = true
+            val patient = SystemClock.elapsedRealtime() + SAVE_WAIT_MS
+            while (Encoder.busy && state.value == State.Saving && SystemClock.elapsedRealtime() < patient) Thread.sleep(200)
+            // Put away in the meantime.
+            if (state.value != State.Saving) return@thread
+            state.value = State.Handed()
+            // Android's question may stay unanswered; the work does not wait for ever.
+            val turn = ++holds
+            Handler(Looper.getMainLooper()).postDelayed({ if (turn == holds) Encoder.hold = false }, HOLD_MS)
             runCatching {
                 val installer = context.packageManager.packageInstaller
                 installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
@@ -122,9 +137,21 @@ object Installer {
                 }
             }.onFailure {
                 Report.error(context, "Could not install the update", it)
+                letGo()
                 state.value = State.Failed("Android could not install it. Try again.")
             }
         }
+    }
+
+    private const val SAVE_WAIT_MS = 5 * 60_000L
+    private const val HOLD_MS = 5 * 60_000L
+    @Volatile private var holds = 0
+
+    /** The install is over or put away: compressing goes on. */
+    fun letGo() {
+        holds++
+        Encoder.hold = false
+        if (state.value == State.Saving) state.value = State.Idle
     }
 
     /** Opens the one Android setting that is needed. From the app's own screen, so Back returns to it. */
@@ -141,7 +168,9 @@ class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val about = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         if (Installer.session >= 0 && about != Installer.session) return
-        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) Installer.letGo()
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)

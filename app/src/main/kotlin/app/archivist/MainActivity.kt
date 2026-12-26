@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
                                 shown.value?.let {
                                     val measured = Modifier.onSizeChanged { size -> panelHeight = with(density) { size.height.toDp() } }
                                     UpdatePanel(it, backdrop, measured) {
+                                        Installer.letGo()
                                         Updates.dismiss(app, it)
                                         update = null
                                     }

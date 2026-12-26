@@ -42,6 +42,24 @@ object Encoder {
         beat = SystemClock.elapsedRealtime()
     }
 
+    /** Set while an update is being installed: what is made is saved at once and nothing new is begun. */
+    @Volatile var hold = false
+
+    /** True while frames are being made that are not saved yet. */
+    @Volatile var busy = false
+
+    /** All the time spent waiting on [hold], which is not working time. */
+    private var heldMs = 0L
+
+    private suspend fun waitWhileHeld() {
+        val from = SystemClock.elapsedRealtime()
+        while (hold) {
+            moved()
+            delay(250)
+        }
+        heldMs += SystemClock.elapsedRealtime() - from
+    }
+
     /** True while waiting for the phone to cool. */
     @Volatile var hot = false
 
@@ -147,12 +165,14 @@ object Encoder {
         for ((i, section) in sections.withIndex()) {
             progress(i.toFloat() / count)
             if (section.exists()) continue
+            waitWhileHeld()
             coolDown(context)
             val start = i * length
             val end = if (i == count - 1) Long.MAX_VALUE else start + length
             val temporary = File(dir, section.name + ".tmp")
             if (spec.software) {
                 val began = SystemClock.elapsedRealtime()
+                val heldBefore = heldMs
                 val fps = before.fps.roundToInt().coerceIn(1, 120).takeIf { before.fps > 0 } ?: 30
                 val frames = inPieces(section, start, end) { piece, from, pause ->
                     if (from > start) Report.add(context, "Part ${i + 1} of $count carries on at ${from / 1000} ms")
@@ -163,11 +183,16 @@ object Encoder {
                     }
                 }
                 if (frames == 0 && !temporary.exists()) throw Skip("Part of the video could not be read")
-                if (frames > 0) measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began)
+                if (frames > 0) measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began - (heldMs - heldBefore))
             } else {
                 val until = minOf(end, wholeUs)
-                HardwareEncoder.section(context, source, temporary, spec, hardwareBitrate(spec, before), start, until, wholeUs) {
-                    progress(((start + it * (until - start)) / wholeUs).coerceIn(0f, 1f))
+                busy = true
+                try {
+                    HardwareEncoder.section(context, source, temporary, spec, hardwareBitrate(spec, before), start, until, wholeUs) {
+                        progress(((start + it * (until - start)) / wholeUs).coerceIn(0f, 1f))
+                    }
+                } finally {
+                    busy = false
                 }
             }
             moved()
@@ -223,32 +248,43 @@ object Encoder {
         val limit = File(dir, "piece-limit")
         val most = runCatching { limit.readText().toInt() }.getOrDefault(Int.MAX_VALUE)
         while (from < end) {
+            waitWhileHeld()
             val piece = File(dir, "$prefix$from.tmp")
             val began = SystemClock.elapsedRealtime()
             var stopped = -1L
             var fed = 0
             val short = turnEnds != Long.MAX_VALUE
-            val made = make(piece, from) { time, held ->
+            var saving = false
+            busy = true
+            val made = try { make(piece, from) { time, held ->
                 fed++
                 val now = SystemClock.elapsedRealtime()
                 // The encoder looks dozens of frames ahead. With a slow effort those alone take minutes.
                 val left = if (fed > held) (now - began) / (fed - held) * held else 0
-                val stop = now - began + left >= pieceMs || now + left >= turnEnds - 60_000 || short && fed >= most
+                saving = hold
+                val stop = saving || now - began + left >= pieceMs || now + left >= turnEnds - 60_000 || short && fed >= most
                 if (stop) stopped = time
                 // Should Android end the turn before this piece is done, the next one tries half of it.
                 // Written down now, because an app that Android freezes gets no chance to later.
-                if (short && (stop || now - began >= pieceMs)) limit.writeText("${(fed / 2).coerceAtLeast(5)}")
+                // A stop to save says nothing about how long a turn can be.
+                if (short && !saving && (stop || now - began >= pieceMs)) limit.writeText("${(fed / 2).coerceAtLeast(5)}")
                 stop
+            } } catch (e: Throwable) {
+                busy = false
+                throw e
             }
             if (short) if (most == Int.MAX_VALUE) limit.delete() else limit.writeText("$most")
             frames += made
             // Nothing after the last frame of the piece before.
             if (made == 0) {
+                busy = false
                 piece.delete()
                 break
             }
             from = if (stopped < 0) end else stopped + 1
-            if (!piece.renameTo(File(dir, "$prefix$from"))) throw Skip("Could not save the result")
+            val kept = piece.renameTo(File(dir, "$prefix$from"))
+            busy = false
+            if (!kept) throw Skip("Could not save the result")
             // Another one like it would not be done in time.
             val now = SystemClock.elapsedRealtime()
             if (from < end && now + (now - began) >= turnEnds) {

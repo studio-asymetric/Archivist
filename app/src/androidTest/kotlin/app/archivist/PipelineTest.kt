@@ -58,7 +58,8 @@ class PipelineTest {
         Settings(context).softwareAtNight = false
         Settings(context).folders = setOf(FOLDER)
         Settings(context).keepOriginalDays = 7
-        Replacer.noteOriginals = true
+        Settings(context).tagCompressed = true
+        Settings(context).tagSmall = true
         video = publish(makeVideo(File(context.cacheDir, "sample.mp4")))
     }
 
@@ -950,6 +951,26 @@ class PipelineTest {
         store.delete(store.byUri(video)!!)
         Media.scan(context, since = 0)
         assertTrue(store.get(Status.PLANNED).none { it.uri == video })
+    }
+
+    @Test fun with_the_tags_switched_off_no_file_is_noted() = runBlocking {
+        Settings(context).tagCompressed = false
+        Settings(context).tagSmall = false
+        val (size, modified) = Media.stat(context, video)!!
+        val key = Small.key(video, size, modified)
+        Small.set(context, key, true)
+        try {
+            assertTrue(Replacer.untagged(context).isEmpty())
+            val review = compressed(software())
+            Replacer.replace(context, review)
+            assertTrue(!Marker.has(context, Media.original(context, review.uri)))
+            assertTrue(Replacer.unmarked(context).isEmpty())
+            // Switched on again, what was replaced meanwhile is offered.
+            Settings(context).tagCompressed = true
+            assertEquals(1, Replacer.unmarked(context).size)
+        } finally {
+            Small.set(context, key, false)
+        }
     }
 
     @Test fun a_file_with_details_at_its_very_end_is_left_alone() {

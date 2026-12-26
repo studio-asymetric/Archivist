@@ -42,7 +42,7 @@ object Replacer {
         }
 
         // A copy made by an earlier version has no mark yet.
-        if (!Marker.has(context, Uri.fromFile(output))) Marker.add(output)
+        if (Settings(context).tagCompressed && !Marker.has(context, Uri.fromFile(output))) Marker.add(output)
 
         val originalHash = hash(context, Media.original(context, item.uri))
         val backup = keep(context, item, Media.original(context, item.uri), originalHash)
@@ -64,7 +64,7 @@ object Replacer {
 
     /** Videos replaced by an earlier version, which carry no mark yet. */
     fun unmarked(context: Context): List<Item> =
-        if (Settings(context).earlierMarked) emptyList()
+        if (!Settings(context).tagCompressed || Settings(context).earlierMarked) emptyList()
         else Store.get(context).get(Status.DONE).filter {
             it.newHash != null && Media.stat(context, it.uri) != null && !Marker.has(context, Media.original(context, it.uri))
         }
@@ -76,7 +76,7 @@ object Replacer {
     @Synchronized
     fun markEarlier(context: Context) {
         val settings = Settings(context)
-        if (settings.earlierMarked || !Media.canReadLocation(context)) return
+        if (!settings.tagCompressed || settings.earlierMarked || !Media.canReadLocation(context)) return
         var all = true
         for (item in Store.get(context).get(Status.DONE)) {
             runCatching { mark(context, item) }.onFailure { all = false }
@@ -109,17 +109,11 @@ object Replacer {
     }
 
     /**
-     * Off until Dalibor has weighed it against a backup app uploading a noted original a second
-     * time. Until then such videos are remembered in the app only. Tests turn it on.
-     */
-    var noteOriginals = false
-
-    /**
      * Videos left alone because they would hardly shrink, whose files say nothing of it yet: from
      * the history, and from the checks made under Videos.
      */
     fun untagged(context: Context): List<Item> {
-        if (!noteOriginals || !Media.canReadLocation(context)) return emptyList()
+        if (!Settings(context).tagSmall || !Media.canReadLocation(context)) return emptyList()
         val store = Store.get(context)
         val history = store.get(Status.SKIPPED).filter { Rules.alreadySmall(it.note) }
         val checked = Small.all(context).mapNotNull { key ->

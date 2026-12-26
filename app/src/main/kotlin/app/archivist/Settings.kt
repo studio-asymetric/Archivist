@@ -83,6 +83,20 @@ class Settings(context: Context) {
         get() = prefs.getStringSet("changed", emptySet())!!.toSet()
         set(v) = prefs.edit().putStringSet("changed", v).apply()
 
+    /** Compressed videos get a note in the file, so they are never compressed twice. */
+    var tagCompressed: Boolean
+        get() = prefs.getBoolean("tagCompressed", true)
+        set(v) {
+            // What was replaced while it was off is still to be noted.
+            if (v && !tagCompressed) earlierMarked = false
+            prefs.edit().putBoolean("tagCompressed", v).apply()
+        }
+
+    /** The same for originals left alone because they would hardly shrink. */
+    var tagSmall: Boolean
+        get() = prefs.getBoolean("tagSmall", true)
+        set(v) = prefs.edit().putBoolean("tagSmall", v).apply()
+
     /** The videos compressed before there were marks have been marked. */
     var earlierMarked: Boolean
         get() = prefs.getBoolean("earlierMarked", false)

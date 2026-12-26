@@ -122,6 +122,23 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 if (advanced) Advanced(settings) { changed(it) }
             }
 
+            Group("Tags in video files")
+            Section {
+                Spacer(Modifier.height(12.dp))
+                Toggle("Tag compressed videos", settings.tagCompressed) { changed { settings.tagCompressed = it } }
+                Text(
+                    "So a video is never compressed twice, even after a new install. It is a tiny note at the end of the file; picture and sound are not touched.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Line()
+                Spacer(Modifier.height(4.dp))
+                Toggle("Tag originals kept because they would barely shrink", settings.tagSmall) { changed { settings.tagSmall = it } }
+                Text(
+                    "So they are not tried again, even after a new install. The note changes the original file, so a backup app such as Google Photos may upload it a second time.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
             Group("When")
             Section {
                 Value("I usually plug in at", "${settings.plugInTime}") {

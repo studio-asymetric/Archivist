@@ -340,10 +340,11 @@ private fun MarkEarlier() {
     Appearing(waiting.size.takeIf { it > 0 && !silent }) { count ->
         Panel {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val kind = if (Replacer.noteOriginals) "finished" else "compressed"
+                val small = Settings(context).tagSmall
+                val kind = if (small) "finished" else "compressed"
                 Text(if (count == 1) "Mark 1 $kind video" else "Mark $count $kind videos", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    (if (Replacer.noteOriginals) "Compressed, or not worth it. " else "") +
+                    (if (small) "Compressed, or not worth it. " else "") +
                         "A tiny note at the end of each file, so Archivist leaves it alone, even after a new install.",
                     style = MaterialTheme.typography.bodyMedium,
                 )

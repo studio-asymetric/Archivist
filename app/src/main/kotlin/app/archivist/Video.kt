@@ -236,6 +236,7 @@ object SoftwareEncoder {
                 }
                 // After [frame], which may have waited for the phone to cool down.
                 heard = SystemClock.elapsedRealtime()
+                Encoder.moved()
                 codec.releaseOutputBuffer(o, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || time - 500_000 >= endUs) break
             }
@@ -244,6 +245,7 @@ object SoftwareEncoder {
                     // The slow efforts still have minutes of work here.
                     coroutineContext.ensureActive()
                     drain(X265.flush(handle) ?: break)
+                    Encoder.moved()
                 }
             }
             return frames
@@ -316,9 +318,14 @@ object HardwareEncoder {
         var running: Transformer? = null
         val poll = launch {
             val holder = ProgressHolder()
+            var last = -1
             while (true) {
                 delay(500)
-                if (running?.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) progress(holder.progress / 100f)
+                if (running?.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                    if (holder.progress != last) Encoder.moved()
+                    last = holder.progress
+                    progress(holder.progress / 100f)
+                }
             }
         }
         try {
@@ -456,6 +463,7 @@ object Joiner {
                     buffer.position(0)
                     buffer.limit(n)
                     muxer.writeSampleData(track, buffer, BufferInfo(extractor.sampleTime, n, C.BUFFER_FLAG_KEY_FRAME))
+                    Encoder.moved()
                     extractor.advance()
                 }
             }
@@ -511,6 +519,7 @@ object Joiner {
             val key = input.readBoolean()
             val data = ByteArray(input.readInt()).also(input::readFully)
             if (base < 0) base = if (fromZero) time else 0
+            Encoder.moved()
             muxer.writeSampleData(videoTrack, ByteBuffer.wrap(data), BufferInfo((time - base).coerceAtLeast(0), data.size, if (key) C.BUFFER_FLAG_KEY_FRAME else 0))
         }
         videoTrack

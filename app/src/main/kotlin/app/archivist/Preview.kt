@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.animateContentSize
 import kotlinx.coroutines.withContext
@@ -43,17 +45,24 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 fun Preview(
     video: Video, item: Item?, chosen: Boolean, select: (() -> Unit)?, compress: () -> Unit,
-    settings: (() -> Unit)? = null, gainsLittle: Boolean = false, limit: (() -> Unit)? = null, deleted: () -> Unit = {}, close: () -> Unit,
+    settings: (() -> Unit)? = null, gainsLittle: Boolean = false, limit: (() -> Unit)? = null, deleted: () -> Unit = {},
+    /** The videos to swipe between, and what to do on arriving at another. Empty: only this one. */
+    row: List<Video> = emptyList(), show: (Video) -> Unit = {},
+    close: () -> Unit,
 ) {
     val go = LocalGo.current
     val context = LocalContext.current
-    var playing by remember { mutableStateOf(true) }
-    var failed by remember { mutableStateOf(false) }
+    // Everything about one video starts fresh when another is swiped to.
+    var playing by remember(video.uri) { mutableStateOf(true) }
+    var failed by remember(video.uri) { mutableStateOf(false) }
+    /** Its first frame is up, so the still picture over it can go. */
+    var drawn by remember(video.uri) { mutableStateOf(false) }
     val player = remember(video.uri) {
         ExoPlayer.Builder(context).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { playing = on }
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = true }
+                override fun onRenderedFirstFrame() { drawn = true }
             })
             setMediaItem(MediaItem.fromUri(video.uri))
             repeatMode = Player.REPEAT_MODE_ONE
@@ -70,7 +79,7 @@ fun Preview(
 
     val check = rememberBatteryCheck()
     val delete = rememberDeleteRequest()
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by remember(video.uri) { mutableStateOf(false) }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
@@ -101,7 +110,7 @@ fun Preview(
     }
     // The setting that turns HDR into ordinary colours is worth a warning, and a look.
     var strips by remember(video.uri) { mutableStateOf(false) }
-    var testFrom by remember { mutableStateOf<Long?>(null) }
+    var testFrom by remember(video.uri) { mutableStateOf<Long?>(null) }
     val toSdr = Settings(context).hdrToSdr
     LaunchedEffect(video.uri, toSdr) {
         strips = toSdr && video.hdr && video.supported && withContext(Dispatchers.IO) {
@@ -111,11 +120,14 @@ fun Preview(
             }.getOrDefault(false)
         }
     }
+    val videos = row.ifEmpty { listOf(video) }
+    val pager = rememberPagerState(videos.indexOfFirst { it.uri == video.uri }.coerceAtLeast(0)) { videos.size }
+    LaunchedEffect(pager.settledPage) { videos.getOrNull(pager.settledPage)?.takeIf { it.uri != video.uri }?.let(show) }
     testFrom?.let { HdrTest(video, it) { testFrom = null } }
     // The explanation of a video left alone needs room above the buttons.
-    var explained by remember { mutableStateOf(0.dp) }
+    var explained by remember(video.uri) { mutableStateOf(0.dp) }
     val density = LocalDensity.current
-    var warning by remember { mutableStateOf<String?>(null) }
+    var warning by remember(video.uri) { mutableStateOf<String?>(null) }
     val risk = warning
     if (risk != null && item != null) {
         val spec = remember { Settings(context).let { it.fit(item.spec?.let(Spec::decode) ?: it.nowSpec, item.width, item.height) }.copy(anyway = true) }
@@ -251,17 +263,27 @@ fun Preview(
                 },
             ) {
                 Box(Modifier.fillMaxSize()) {
-                    AndroidView(
-                        {
-                            PlayerView(it).apply {
-                                this.player = player
-                                useController = false
-                            }
-                        },
-                        Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = if (playing) "Pause" else "Play") {
-                            player.playWhenReady = !player.playWhenReady
-                        },
-                    )
+                    HorizontalPager(pager, Modifier.fillMaxSize(), key = { videos[it].uri.toString() }) { page ->
+                        val one = videos[page]
+                        val here = one.uri == video.uri
+                        Box(
+                            Modifier.fillMaxSize().clickable(
+                                remember { MutableInteractionSource() }, null, enabled = here, onClickLabel = if (playing) "Pause" else "Play",
+                            ) { player.playWhenReady = !player.playWhenReady },
+                        ) {
+                            if (here) AndroidView(
+                                {
+                                    PlayerView(it).apply {
+                                        useController = false
+                                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                    }
+                                },
+                                Modifier.fillMaxSize(),
+                                update = { it.player = player },
+                            )
+                            if (!here || !drawn) Thumbnail(one.uri, Modifier.fillMaxSize(), whole = true)
+                        }
+                    }
                     if (failed) {
                         Text("This phone cannot play the video", Modifier.align(Alignment.Center), Color.White)
                     }

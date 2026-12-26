@@ -77,6 +77,18 @@ object Updates {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork("updates", ExistingPeriodicWorkPolicy.KEEP, daily)
     }
 
+    /** A newer version that was put away, so that there is still a way to it. */
+    fun putAway(context: Context): Update? {
+        val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        val tag = prefs.getString("tag", null) ?: return null
+        if (!newer(tag, BuildConfig.VERSION_CODE) || tag != prefs.getString("dismissed", null)) return null
+        return Update(tag.removePrefix("v"), news(prefs.getString("notes", "")!!))
+    }
+
+    fun bringBack(context: Context) {
+        context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().remove("dismissed").apply()
+    }
+
     /** "Later" holds until there is a version newer still. */
     fun dismiss(context: Context, update: Update) {
         context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putString("dismissed", "v${update.version}").apply()

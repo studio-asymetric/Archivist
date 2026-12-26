@@ -95,12 +95,13 @@ fun Inspect(id: Long, close: () -> Unit) {
                             over && video.status != Status.SKIPPED -> Rules.standing(video.status, false) ?: "Finished"
                             video.status == Status.PAUSED -> "Paused"
                             video.status == Status.SKIPPED -> video.note ?: "Not compressed"
-                            active != null -> (if (Encoder.hot) "Cooling down, " else "Compressing: ") + active.describe(now)
+                            active != null -> active.headline(Encoder.hot, now)
                             else -> "Waiting for its turn"
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
                     if (active != null && !finished && active.secondsLeft(now) == null) Calculating()
+                    if (active != null && active.still > 0) Text(Stall.ADVICE, style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
                     if (!over) {
                         if (have != null && have.files.isNotEmpty()) {

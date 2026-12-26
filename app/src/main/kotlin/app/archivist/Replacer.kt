@@ -108,6 +108,70 @@ object Replacer {
         touch(context, item)
     }
 
+    /**
+     * Off until Dalibor has weighed it against a backup app uploading a noted original a second
+     * time. Until then such videos are remembered in the app only. Tests turn it on.
+     */
+    var noteOriginals = false
+
+    /**
+     * Videos left alone because they would hardly shrink, whose files say nothing of it yet: from
+     * the history, and from the checks made under Videos.
+     */
+    fun untagged(context: Context): List<Item> {
+        if (!noteOriginals || !Media.canReadLocation(context)) return emptyList()
+        val store = Store.get(context)
+        val history = store.get(Status.SKIPPED).filter { Rules.alreadySmall(it.note) }
+        val checked = Small.all(context).mapNotNull { key ->
+            val (uri, size, modified) = key.split('|').takeIf { it.size == 3 } ?: return@mapNotNull null
+            val video = Uri.parse(uri)
+            if (store.byUri(video) != null) null
+            else Item(uri = video, name = "", size = size.toLong(), modified = modified.toLong(), durationMs = 0, width = 0, height = 0, fps = 0f)
+        }
+        return (history + checked).filter {
+            // Still the file that was judged.
+            Media.stat(context, it.uri) == (it.size to it.modified) &&
+                !Small.cannot(context, Small.key(it.uri, it.size, it.modified)) && !Marker.has(context, it.uri)
+        }
+    }
+
+    /**
+     * Writes the note into originals that are kept as they are. Everything before it is proven to be
+     * what it was, or the note is taken off again, and the file keeps its date.
+     */
+    @Synchronized
+    fun tag(context: Context, items: List<Item>) {
+        val allowed = untagged(context).associateBy { it.uri }
+        for (item in items.mapNotNull { allowed[it.uri] }) {
+            val key = Small.key(item.uri, item.size, item.modified)
+            if (!Marker.fits(context, item.uri)) {
+                Small.never(context, key)
+                continue
+            }
+            runCatching {
+                val video = Media.original(context, item.uri)
+                val before = hash(context, video)
+                val path = path(context, item.uri)
+                val dated = path?.let { File(it).lastModified() } ?: 0
+                Marker.add(context, item.uri, Marker.Kind.SMALL)
+                if (hashUnmarked(context, video) != before) {
+                    Marker.remove(context, item.uri)
+                    Small.never(context, key)
+                    check(hash(context, video) == before) { "a note could not be taken off again" }
+                    error("adding the note did not go as expected")
+                }
+                if (path != null && dated > 0) look(context, path, dated)
+                // What is remembered about it has to fit the file as it now is.
+                val (size, modified) = Media.stat(context, item.uri) ?: return@runCatching
+                if (item.id != 0L) Store.get(context).save(item.copy(size = size, modified = modified))
+                if (Small.has(context, key)) {
+                    Small.set(context, key, false)
+                    Small.set(context, Small.key(item.uri, size, modified), true)
+                }
+            }.onFailure { Report.error(context, "Could not add a note", it) }
+        }
+    }
+
     /** The hash of a marked video without its mark. */
     private fun hashUnmarked(context: Context, video: Uri): String {
         val size = context.contentResolver.openFileDescriptor(video, "r")!!.use { it.statSize }
@@ -321,9 +385,15 @@ object Replacer {
 
     /** Gives the file its old date again and makes the gallery look at it anew. */
     private fun touch(context: Context, item: Item) {
-        val path = context.contentResolver.query(item.uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return
-        runCatching { File(path).setLastModified(item.modified * 1000) }
+        look(context, path(context, item.uri) ?: return, item.modified * 1000)
+    }
+
+    private fun path(context: Context, video: Uri): String? =
+        context.contentResolver.query(video, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun look(context: Context, path: String, dated: Long) {
+        runCatching { File(path).setLastModified(dated) }
         // Wait, so the gallery shows the new size before we call the job done.
         val scanned = CountDownLatch(1)
         MediaScannerConnection.scanFile(context, arrayOf(path), null) { _, _ -> scanned.countDown() }

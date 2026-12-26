@@ -1,5 +1,6 @@
 package app.archivist
 
+import kotlinx.coroutines.ensureActive
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.slideInVertically
@@ -140,7 +141,7 @@ fun QueuePicture(item: Item, progress: Float?) {
             Thumbnail(item.uri, Modifier.matchParentSize())
             if (done != null) {
                 Working(Modifier.matchParentSize(), seed = (item.id % 997).toFloat())
-                Text("${(done * 100).toInt()} %", color = Color.White, style = MaterialTheme.typography.titleSmall.copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f)))
+                Text(Rules.percent(done, item.durationMs), color = Color.White, style = MaterialTheme.typography.titleSmall.copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f)))
             } else if (item.onTheWay() != null) {
                 Working(Modifier.matchParentSize(), now = false, seed = (item.id % 997).toFloat())
             }
@@ -190,6 +191,10 @@ private class LibraryView(start: Show) {
 
 private val videosPage = LibraryView(Show.OPEN)
 
+/** What the files themselves say, read once each. It is all there is after a new install. */
+private val notes = androidx.compose.runtime.mutableStateMapOf<String, Marker.Kind>()
+private val looked = java.util.Collections.synchronizedSet(HashSet<String>())
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -> Unit) {
@@ -216,18 +221,37 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     var threshold by remember { mutableIntStateOf(settings.browseThreshold) }
     var chosen by remember { mutableStateOf(setOf<android.net.Uri>()) }
     val predictions = remember { mutableStateMapOf<android.net.Uri, String>() }
+    var small by remember { mutableStateOf(Small.all(context)) }
 
     LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { Media.library(context) } }
+    LaunchedEffect(all) {
+        withContext(Dispatchers.IO) {
+            for (video in all.orEmpty()) {
+                ensureActive()
+                val key = Small.key(video.uri, video.size, video.modified)
+                if (key !in looked) {
+                    Marker.kind(context, video.uri)?.let { notes[key] = it }
+                    looked += key
+                }
+            }
+        }
+    }
     val known = remember(version) { store.get(*Status.entries.toTypedArray()).associateBy { it.uri } }
     val watched = remember { settings.folders }
+    // Found to be as small as it gets: by a test run here, or by the work itself.
+    fun asSmall(video: Video) = Small.key(video.uri, video.size, video.modified).let { it in small || notes[it] == Marker.Kind.SMALL } ||
+        known[video.uri]?.let { it.status == Status.SKIPPED && Rules.alreadySmall(it.note) } == true
+    fun isCompressed(video: Video) = known[video.uri]?.status in COMPRESSED ||
+        notes[Small.key(video.uri, video.size, video.modified)] == Marker.Kind.COMPRESSED
     val shown = all.orEmpty()
         .filter { folder == "" || it.folder == folder }
         .filter { it.bitrate >= minimum * 1_000_000 }
-        .filter { showing != Show.OPEN || known[it.uri]?.status !in COMPRESSED }
+        // A ticked one stays in sight, even when the check has just found it not worth it.
+        .filter { showing != Show.OPEN || !isCompressed(it) && (!asSmall(it) || it.uri in chosen) }
         .filter {
             !worthwhileOnly || (
                 // Watched folders are for the automatic work; here the folder is chosen on the page.
-                (!startWithOlder || Rules.isWatched(it.folder, watched)) && it.uri !in known &&
+                (!startWithOlder || Rules.isWatched(it.folder, watched)) && it.uri !in known && !isCompressed(it) && (!asSmall(it) || it.uri in chosen) &&
                     Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, threshold)
                 )
         }
@@ -248,7 +272,12 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
         checking = video.uri
         predictions[video.uri] = CHECKING
         try {
-            predictions[video.uri] = predictText(context, video)
+            val found = predictText(context, video)
+            predictions[video.uri] = found
+            if (found != COULD_NOT) {
+                Small.set(context, Small.key(video.uri, video.size, video.modified), found == NOT_WORTH)
+                small = Small.all(context)
+            }
         } finally {
             // Stopped halfway: nothing is left saying it is still being worked out.
             if (predictions[video.uri] == CHECKING) predictions.remove(video.uri)
@@ -312,18 +341,21 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
         )
     }
     var previewing by remember { mutableStateOf<Video?>(null) }
+    // The list as it was when one was opened: it must not shift while being swiped through.
+    var row by remember { mutableStateOf(emptyList<Video>()) }
     previewing?.let { video ->
         Preview(
             video, known[video.uri], video.uri in chosen,
             select = { chosen = if (video.uri in chosen) chosen - video.uri else chosen + video.uri },
             compress = { previewing = null; chosen = setOf(video.uri); asking = true },
-            gainsLittle = predictions[video.uri] == NOT_WORTH,
+            gainsLittle = asSmall(video),
             limit = { defining = true },
             settings = settingsPage,
             deleted = {
                 chosen = chosen - video.uri
                 scope.launch { all = withContext(Dispatchers.IO) { Media.library(context) } }
             },
+            row = row, show = { previewing = it },
         ) { previewing = null }
     }
     if (asking) {
@@ -463,14 +495,16 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                         val item = known[video.uri]
                         Tile(
                             Modifier.animateItem(), video, item, predictions[video.uri], video.uri in chosen,
-                            unlikely = !video.supported || item?.status == Status.SKIPPED || predictions[video.uri] == NOT_WORTH ||
+                            small = asSmall(video),
+                            noted = notes[Small.key(video.uri, video.size, video.modified)] == Marker.Kind.COMPRESSED,
+                            unlikely = !video.supported || item?.status == Status.SKIPPED ||
                                 item == null && !Rules.isAboveThreshold(video.size, video.durationMs, video.width, video.height, 30f, threshold),
                             open = {
                                 when {
                                     selecting -> toggle(video.uri)
                                     // The one being compressed opens what is happening to it.
                                     item?.status == Status.ENCODING || item?.status == Status.PAUSED -> inspecting = item.id
-                                    else -> previewing = video
+                                    else -> { row = shown; previewing = video }
                                 }
                             },
                         ) { toggle(video.uri) }
@@ -522,7 +556,7 @@ private fun month(seconds: Long): String =
  * Tapping opens it, holding selects it.
  */
 @Composable
-private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String?, chosen: Boolean, unlikely: Boolean, open: () -> Unit, select: () -> Unit) {
+private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String?, chosen: Boolean, small: Boolean, noted: Boolean, unlikely: Boolean, open: () -> Unit, select: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     val inset by animateDpAsState(if (chosen) 8.dp else 0.dp, quick(140), label = "chosen")
     val mark = when (item?.status) {
@@ -540,7 +574,8 @@ private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String
             .combinedClickable(onClickLabel = "Open", onLongClickLabel = "Select", onLongClick = select, onClick = open)
             .semantics {
                 contentDescription = listOfNotNull(
-                    video.name, mark, "Compressed".takeIf { item?.status == Status.DONE }, "Not recommended".takeIf { unlikely },
+                    video.name, mark, "Compressed".takeIf { item?.status == Status.DONE || noted }, "Already small".takeIf { small },
+                    "Not recommended".takeIf { unlikely && !small },
                 ).joinToString(", ")
             },
     ) {
@@ -569,7 +604,9 @@ private fun Tile(modifier: Modifier, video: Video, item: Item?, estimate: String
         }
         Column(Modifier.align(Alignment.TopStart).padding(8.dp).padding(end = 36.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Small, filled and without a ring, so it is never taken for the box that selects.
-            if (item?.status == Status.DONE) Sign(R.drawable.ic_compressed, Color(0xFF1E8E3E))
+            if (item?.status == Status.DONE || noted) Sign(R.drawable.ic_compressed, Color(0xFF1E8E3E))
+            // The same sign without the green: nothing to gain, but not Archivist's work.
+            else if (small) Sign(R.drawable.ic_compressed, Color.Black.copy(alpha = 0.6f))
             else if (unlikely) Sign(R.drawable.ic_not_recommended, Color.Black.copy(alpha = 0.6f))
             if (mark != null) Label(mark)
             if (estimate != null && estimate != NOT_WORTH) Label(estimate)
@@ -724,6 +761,7 @@ private val SMALLER = listOf(2160, 1440, 1080, 720, 480)
 
 private const val CHECKING = "Estimating saved space"
 private const val NOT_WORTH = "not worth compressing"
+private const val COULD_NOT = "could not be checked"
 
 private suspend fun predictText(context: android.content.Context, video: Video): String = try {
     val settings = Settings(context)
@@ -736,7 +774,7 @@ private suspend fun predictText(context: android.content.Context, video: Video):
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
 } catch (e: Exception) {
-    "could not be checked"
+    COULD_NOT
 }
 
 /** true: being compressed. false: asked for now, so it follows. null: neither. */

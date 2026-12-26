@@ -27,6 +27,9 @@ import kotlinx.coroutines.withContext
 data class Running(val id: Long, val name: String, val done: Float, val since: Long, val from: Float = 0f, val more: Int = 0, val hot: Boolean = false,
     /** Seconds the whole video should take, from what this phone managed before. */
     val expected: Long? = null,
+    val durationMs: Long = 0,
+    /** Minutes without a new frame, once that is long enough to worry about. */
+    val still: Int = 0,
 ) {
     /** From this run's own pace, or from earlier ones while there is too little to judge it. */
     fun secondsLeft(now: Long): Long? =
@@ -40,7 +43,14 @@ data class Running(val id: Long, val name: String, val done: Float, val since: L
     }
 
     fun describe(now: Long): String =
-        "${(done * 100).toInt()} %" + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
+        Rules.percent(done, durationMs) + (secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
+
+    /** The line above the progress bar, here and in the notification. */
+    fun headline(hot: Boolean, now: Long): String = when {
+        hot -> "Cooling down, ${describe(now)}"
+        still > 0 -> "No new frame for $still min, at ${Rules.percent(done, durationMs)}"
+        else -> "Compressing: ${describe(now)}"
+    }
 }
 
 data class Finished(val id: Long, val at: Long) {
@@ -260,7 +270,8 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             var fromAt = 0L
             var work: Spec? = null
             var expected: Long? = null
-            running.value = Running(item.id, item.name, 0f, began)
+            running.value = Running(item.id, item.name, 0f, began, durationMs = item.durationMs)
+            Encoder.moved()
             Notifications.progress(context, running.value!!, item.urgent, item.uri)
             try {
                 coroutineScope {
@@ -271,8 +282,17 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         }
                     }
                     val reporter = launch {
+                        val stall = Stall()
                         while (true) {
                             delay(1000)
+                            val said = stall.check(SystemClock.elapsedRealtime(), Encoder.beat, Encoder.hot)
+                            running.value?.let {
+                                if (said != null) {
+                                    Report.add(context, "$said, at ${Rules.percent(it.done, item.durationMs)}")
+                                    Report.phone(context)
+                                }
+                                running.value = it.copy(still = stall.minutes)
+                            }
                             running.value?.let {
                                 val more = store.get(Status.PLANNED).count { other -> other.urgent || !item.urgent }
                                 Notifications.progress(context, it.copy(more = more, hot = Encoder.hot), item.urgent, item.uri)
@@ -316,7 +336,8 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                             } else if (it > from && System.currentTimeMillis() - fromAt < 2_000) {
                                 from = it
                             }
-                            running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f), expected = expected)
+                            running.value = Running(item.id, item.name, it, began, from.coerceAtLeast(0f), expected = expected, durationMs = item.durationMs,
+                                still = running.value?.still ?: 0)
                         }
                     }
                     reporter.cancel()

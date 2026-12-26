@@ -249,4 +249,48 @@ class RulesTest {
         )
         assertEquals("", Report.between(log, at("2026-12-20T00:00"), at("2026-12-21T00:00")))
     }
+
+    @Test
+    fun long_videos_show_a_decimal() {
+        assertEquals("4 %", Rules.percent(0.046f, 30_000))
+        assertEquals("4.1 %", Rules.percent(0.041f, 600_000))
+        // Never ahead of itself.
+        assertEquals("99.9 %", Rules.percent(0.9999f, 600_000))
+    }
+
+    @Test
+    fun standing_still_is_said_once_and_so_is_moving_again() {
+        val stall = Stall()
+        assertNull(stall.check(1_000, 1_000, false))
+        var now = 1_000L
+        val said = mutableListOf<String>()
+        while (now < 250_000) {
+            now += 1_000
+            stall.check(now, 1_000, false)?.let(said::add)
+        }
+        assertEquals(listOf("No new frame for 2 min, it may be stuck"), said)
+        assertEquals(4, stall.minutes)
+        assertEquals("Moving again after 4 min", stall.check(now + 1_000, now + 500, false))
+        assertEquals(0, stall.minutes)
+    }
+
+    @Test
+    fun cooling_is_not_stuck_and_a_held_app_is_told() {
+        val stall = Stall()
+        stall.check(1_000, 1_000, true)
+        var now = 1_000L
+        while (now < 200_000) {
+            now += 1_000
+            assertNull(stall.check(now, 1_000, true))
+        }
+        assertEquals("Android held the app still for 10 min", stall.check(now + 600_000, now + 600_000, false))
+    }
+
+    @Test
+    fun only_a_video_that_would_hardly_shrink_counts_as_small() {
+        assertTrue(Rules.alreadySmall("Would save only about 8 %"))
+        assertTrue(Rules.alreadySmall("Result was not at least 20 % smaller: 1 MB would only become 1 MB"))
+        assertFalse(Rules.alreadySmall("Slow motion, left as it is"))
+        assertFalse(Rules.alreadySmall(null))
+    }
 }

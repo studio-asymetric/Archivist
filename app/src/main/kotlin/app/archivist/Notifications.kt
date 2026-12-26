@@ -151,9 +151,9 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_videos)
             // The picture at the place in the video the work has got to.
             .setLargeIcon(frame(context, video, running))
-            .setContentTitle((if (running.hot) "Cooling down, " else "Compressing: ") + running.describe(System.currentTimeMillis()))
+            .setContentTitle(running.headline(running.hot, System.currentTimeMillis()))
             // Beside the picture the title has little room, so this goes on the line below.
-            .setContentText(listOfNotNull(
+            .setContentText(if (running.still > 0) Stall.ADVICE else listOfNotNull(
                 "Calculating time left".takeIf { running.secondsLeft(System.currentTimeMillis()) == null },
                 running.name, running.more.takeIf { it > 0 }?.let { "$it more waiting" },
             ).joinToString(" · "))
@@ -161,7 +161,7 @@ object Notifications {
         // Asked for right now: it can also be left to the night instead.
         if (startedByUser) builder.addAction(action(context, "Move to tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
         builder
-            .setProgress(100, (running.done * 100).toInt(), false)
+            .setProgress(1000, (running.done * 1000).toInt(), false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open(context, "queue"))

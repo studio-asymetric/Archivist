@@ -35,6 +35,28 @@ data class Probe(
     val tenBit get() = (hlg || pq) && !eightBit
 }
 
+/** Videos a test run found would hardly shrink. Remembered in the app: their files are not touched. */
+object Small {
+    private fun prefs(context: Context) = context.getSharedPreferences("small", Context.MODE_PRIVATE)
+
+    /** A video changed since then is another video. */
+    fun key(uri: Uri, size: Long, modified: Long) = "$uri|$size|$modified"
+
+    fun all(context: Context): Set<String> = prefs(context).all.keys.toSet()
+
+    fun has(context: Context, key: String) = prefs(context).contains(key)
+
+    fun set(context: Context, key: String, small: Boolean) =
+        prefs(context).edit().apply { if (small) putBoolean(key, true) else remove(key) }.apply()
+
+    private fun refused(context: Context) = context.getSharedPreferences("unnoted", Context.MODE_PRIVATE)
+
+    /** A file the note cannot go into safely is not offered again. */
+    fun never(context: Context, key: String) = refused(context).edit().putBoolean(key, true).apply()
+
+    fun cannot(context: Context, key: String) = refused(context).contains(key)
+}
+
 object Media {
     fun permissions(): Array<String> = buildList {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -151,7 +173,7 @@ object Media {
         // By when they were filmed, as under Videos. A new phone "adds" every old video on one day.
         for ((_, item) in candidates.sortedByDescending { it.first }) {
             if (added >= limit) break
-            if (store.byUri(item.uri) != null) continue
+            if (store.byUri(item.uri) != null || Small.has(context, Small.key(item.uri, item.size, item.modified))) continue
             // One made by Archivist before a new install is left as it is.
             if (Marker.has(context, original(context, item.uri))) continue
             val fps = runCatching { probe(context, original(context, item.uri)).fps }.getOrDefault(30f)

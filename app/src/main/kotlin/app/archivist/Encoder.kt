@@ -34,6 +34,14 @@ object Encoder {
     /** Tests shorten this. */
     var sectionUs = 10_000_000L
 
+    /** When the work last got further, by the clock since the phone started. */
+    @Volatile var beat = 0L
+        private set
+
+    fun moved() {
+        beat = SystemClock.elapsedRealtime()
+    }
+
     /** True while waiting for the phone to cool. */
     @Volatile var hot = false
 
@@ -49,6 +57,7 @@ object Encoder {
             while (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE || batteryTemperature(context) >= 420) {
                 hot = true
                 delay(30_000)
+                moved()
             }
         } finally {
             hot = false
@@ -161,6 +170,7 @@ object Encoder {
                     progress(((start + it * (until - start)) / wholeUs).coerceIn(0f, 1f))
                 }
             }
+            moved()
             if (!temporary.renameTo(section)) throw Skip("Could not save the result")
             // Only now: until the section stands, they are all there is.
             pieces(section).forEach { it.delete() }
@@ -169,7 +179,9 @@ object Encoder {
         progress(1f)
         try {
             Joiner.join(context, source, sections, partial, ordinary = before.tenBit && spec.sdr)
+            moved()
             check(context, partial, before, spec, item)
+            moved()
             Joiner.lost(context, source, Uri.fromFile(partial))?.let { throw Skip("Its $it could not be kept, so it is left as it is") }
             // Ordinary colours made from HDR look different by design, so there is nothing to compare.
             suspectMark(partial).delete()
@@ -312,6 +324,7 @@ object Encoder {
         try {
             val count = (durationMs / 5000).toInt().coerceIn(3, 24)
             return (0 until count).any { i ->
+                moved()
                 val us = durationMs * 1000 * (2 * i + 1) / (2 * count)
                 val a = grey(original, us) ?: return@any false
                 val b = grey(compressed, us) ?: return@any false

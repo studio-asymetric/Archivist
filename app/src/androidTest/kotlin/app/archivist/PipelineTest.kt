@@ -58,6 +58,7 @@ class PipelineTest {
         Settings(context).softwareAtNight = false
         Settings(context).folders = setOf(FOLDER)
         Settings(context).keepOriginalDays = 7
+        Replacer.noteOriginals = true
         video = publish(makeVideo(File(context.cacheDir, "sample.mp4")))
     }
 
@@ -918,6 +919,52 @@ class PipelineTest {
         }
         X265.close(handle)
         return file
+    }
+
+    @Test fun a_video_not_worth_it_gets_a_note_and_stays_otherwise_the_same() = runBlocking {
+        fun bytes() = context.contentResolver.openInputStream(Media.original(context, video))!!.use { it.readBytes() }
+        val before = bytes()
+        val (size, modified) = Media.stat(context, video)!!
+        val place = location(video)
+        store.addIfNew(
+            Item(uri = video, name = "sample.mp4", size = size, modified = modified, durationMs = 4000, width = 1280, height = 720, fps = 30f),
+        )
+        store.save(store.byUri(video)!!.copy(status = Status.SKIPPED, note = "Would save only about 8 %"))
+        // So that a changed date would show.
+        Thread.sleep(2000)
+
+        val waiting = Replacer.untagged(context)
+        assertEquals(1, waiting.size)
+        Replacer.tag(context, waiting)
+
+        assertEquals(Marker.Kind.SMALL, Marker.kind(context, video))
+        val after = bytes()
+        assertEquals(before.size + 28, after.size)
+        assertTrue(before.contentEquals(after.copyOf(before.size)))
+        assertEquals(modified, Media.stat(context, video)!!.second)
+        assertEquals(place, location(video))
+        assertEquals("4000", tag(video, MediaMetadataRetriever.METADATA_KEY_DURATION)!!.let { (it.toLong() / 1000 * 1000).toString() })
+        assertEquals(after.size.toLong(), store.byUri(video)!!.size)
+        assertTrue(Replacer.untagged(context).isEmpty())
+        // As on a new phone: nothing remembered, the same file found again.
+        store.delete(store.byUri(video)!!)
+        Media.scan(context, since = 0)
+        assertTrue(store.get(Status.PLANNED).none { it.uri == video })
+    }
+
+    @Test fun a_file_with_details_at_its_very_end_is_left_alone() {
+        context.contentResolver.openOutputStream(video, "wa")!!.use { it.write(byteArrayOf(0, 0, 0, 12) + "sefdSEFT".toByteArray()) }
+        val (size, modified) = Media.stat(context, video)!!
+        val key = Small.key(video, size, modified)
+        Small.set(context, key, true)
+        try {
+            assertTrue(!Marker.fits(context, video))
+            Replacer.tag(context, Replacer.untagged(context))
+            assertTrue(!Marker.has(context, video))
+            assertTrue(Replacer.untagged(context).isEmpty())
+        } finally {
+            Small.set(context, key, false)
+        }
     }
 
     private fun name(uri: Uri) = context.contentResolver.query(

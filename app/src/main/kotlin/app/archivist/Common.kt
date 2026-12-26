@@ -192,7 +192,7 @@ private val thumbnails = object : LruCache<Uri, Bitmap>(40_000_000) {
 }
 
 @Composable
-fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.dp)) {
+fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.dp), whole: Boolean = false) {
     val context = LocalContext.current
     // One seen a moment ago is there at once, without fading in again.
     val kept = remember(uri) { thumbnails.get(uri) }
@@ -204,7 +204,7 @@ fun Thumbnail(uri: Uri, modifier: Modifier = Modifier.fillMaxWidth().height(160.
     }
     Box(modifier) {
         val shown by animateFloatAsState(if (image == null) 0f else 1f, quick(), label = "picture")
-        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), alpha = shown, contentScale = ContentScale.Crop) }
+        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), alpha = shown, contentScale = if (whole) ContentScale.Fit else ContentScale.Crop) }
     }
 }
 

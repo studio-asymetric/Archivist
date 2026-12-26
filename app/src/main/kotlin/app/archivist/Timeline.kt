@@ -108,8 +108,8 @@ fun Timeline(
                     drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(x - 1.dp.toPx(), -3.dp.toPx()), Size(6.dp.toPx(), size.height + 6.dp.toPx()), round)
                     drawRoundRect(Color.White, Offset(x, -2.dp.toPx()), Size(4.dp.toPx(), size.height + 4.dp.toPx()), round)
                 }
-                .pointerInput(durationMs) { detectTapGestures { go(it.x / size.width) } }
-                .pointerInput(durationMs) {
+                .pointerInput(source, durationMs) { detectTapGestures { go(it.x / size.width) } }
+                .pointerInput(source, durationMs) {
                     detectHorizontalDragGestures(
                         onDragStart = { held = true; slide(true); go(it.x / size.width) },
                         onDragEnd = { held = false; slide(false) },

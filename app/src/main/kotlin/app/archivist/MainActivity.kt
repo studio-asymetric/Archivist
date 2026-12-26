@@ -1,5 +1,7 @@
 package app.archivist
 
+import android.provider.MediaStore
+import android.os.Build
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.res.painterResource
@@ -121,7 +123,7 @@ class MainActivity : ComponentActivity() {
                                 AnimatedContent(
                                     screen, Modifier.fillMaxSize(),
                                     // The new page arrives at once, without moving; the old one is out of its way.
-                                    transitionSpec = { fadeIn(quick(180)) togetherWith fadeOut(quick(70)) },
+                                    transitionSpec = { (fadeIn(quick(180)) togetherWith fadeOut(quick(70))) using null },
                                     contentKey = { if (it == "tonight") "queue" else it }, label = "page",
                                 ) { page ->
                                     // Each page keeps its own room at the top while it fades, so nothing shifts.
@@ -321,18 +323,31 @@ private fun MarkEarlier() {
     var rounds by remember { mutableStateOf(0) }
     var waiting by remember { mutableStateOf(emptyList<Item>()) }
     // In line behind the marking that needs no asking.
-    LaunchedEffect(rounds) { waiting = fileWork.async { Replacer.unmarked(context) }.await() }
-    Appearing(waiting.size.takeIf { it > 0 }) { count ->
+    // With "media management" allowed Android does not ask, so there is nothing to ask here either.
+    val silent = Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(context)
+    fun note() = write(waiting.take(2000)) {
+        fileWork.launch {
+            Replacer.markEarlier(context)
+            Replacer.tag(context, it)
+        }
+        rounds++
+    }
+    LaunchedEffect(rounds) {
+        waiting = fileWork.async { Replacer.unmarked(context) + Replacer.untagged(context) }.await()
+        // Once: what is still waiting after that is left for the next time the app is opened.
+        if (silent && rounds == 0 && waiting.isNotEmpty()) note()
+    }
+    Appearing(waiting.size.takeIf { it > 0 && !silent }) { count ->
         Panel {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (count == 1) "Mark 1 compressed video" else "Mark $count compressed videos", style = MaterialTheme.typography.titleMedium)
-                Text("A tiny note in each file, so Archivist never compresses it again, even after a new install.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = {
-                    write(waiting) {
-                        fileWork.launch { Replacer.markEarlier(context) }
-                        rounds++
-                    }
-                }) { Text("Mark them") }
+                val kind = if (Replacer.noteOriginals) "finished" else "compressed"
+                Text(if (count == 1) "Mark 1 $kind video" else "Mark $count $kind videos", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    (if (Replacer.noteOriginals) "Compressed, or not worth it. " else "") +
+                        "A tiny note at the end of each file, so Archivist leaves it alone, even after a new install.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(onClick = { note() }) { Text("Mark them") }
             }
         }
     }
@@ -409,7 +424,8 @@ private fun Status() {
                         LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
                         Text("Tap to check it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     } else if (state == "working" && shownActive != null) {
-                        Text((if (Encoder.hot) "Cooling down, " else "Compressing: ") + shownActive.describe(now), style = MaterialTheme.typography.titleMedium)
+                        Text(shownActive.headline(Encoder.hot, now), style = MaterialTheme.typography.titleMedium)
+                        if (shownActive.still > 0) Text(Stall.ADVICE, style = MaterialTheme.typography.bodySmall)
                         if (shownActive.secondsLeft(now) == null) Calculating()
                         Text(shownActive.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val progress by animateFloatAsState(shownActive.done, tween(900, easing = LinearEasing), label = "progress")

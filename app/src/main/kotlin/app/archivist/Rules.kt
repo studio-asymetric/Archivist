@@ -207,6 +207,14 @@ object Rules {
 
     fun parentFolder(folder: String): String = folder.trimEnd('/').substringBeforeLast('/', "").let { if (it == "") "" else "$it/" }
 
+    /** On a long video one whole percent can take minutes, so it gets a decimal to be seen moving. */
+    fun percent(done: Float, durationMs: Long): String =
+        if (durationMs < 90_000) "${(done * 100).toInt()} %"
+        else String.format(java.util.Locale.US, "%.1f %%", kotlin.math.floor(done * 1000.0 + 0.001) / 10)
+
+    /** Left alone because it would hardly get smaller, not because something went wrong. */
+    fun alreadySmall(note: String?) = note != null && (note.startsWith("Would") || note.startsWith("Result was not"))
+
     /** A result is only offered if it saves at least 20 %. */
     fun savesEnough(original: Long, output: Long) = output > 0 && output <= original * 8 / 10
 
@@ -241,5 +249,35 @@ object Rules {
         val (w, h) = spec.outputSize(probe.width, probe.height)
         val secondsPerSecond = probe.fps * (w * h / (1920f * 1080f)) / speed
         return (240_000_000L / secondsPerSecond).toLong().coerceIn(minOf(2_000_000L, usual), usual)
+    }
+}
+
+/** Notices that no new frame is being made, and says so once when it begins and once when it ends. */
+class Stall(private val limit: Long = 120_000) {
+    /** Zero while things move. */
+    var minutes = 0
+        private set
+    private var stoppedAt = 0L
+    private var looked = 0L
+
+    /** [beat] is when something last moved. Waiting for the phone to cool is not being stuck. */
+    fun check(now: Long, beat: Long, hot: Boolean): String? {
+        // This is looked at every second. A long gap means Android held the whole app still.
+        val held = if (looked > 0) now - looked else 0
+        looked = now
+        if (held >= limit) return "Android held the app still for ${held / 60_000} min"
+        if (hot || now - beat < limit) {
+            if (minutes == 0) return null
+            minutes = 0
+            return "Moving again after ${(beat - stoppedAt).coerceAtLeast(0) / 60_000} min"
+        }
+        val first = minutes == 0
+        stoppedAt = beat
+        minutes = ((now - beat) / 60_000).toInt().coerceAtLeast(1)
+        return if (first) "No new frame for $minutes min, it may be stuck" else null
+    }
+
+    companion object {
+        const val ADVICE = "It is noted in the log. Pause and resume to try again."
     }
 }

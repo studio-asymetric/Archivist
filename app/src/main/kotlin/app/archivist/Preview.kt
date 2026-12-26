@@ -166,7 +166,7 @@ fun Preview(
                         val why = item?.note?.takeIf { item.status == Status.SKIPPED }
                         // Not tried yet, but not recommended either: say why.
                         val against = if (item == null) {
-                            Rules.whyNot(video.supported, video.size, video.durationMs, video.width, video.height, Settings(context).threshold, gainsLittle)
+                            Rules.whyNot(video.supported, video.size, video.durationMs, video.width, video.height, Settings(context).browseThreshold, gainsLittle)
                         } else null
                         val losing = strips && why == null && Rules.canCompress(item?.status)
                         // A small note; the reason opens only when asked for.

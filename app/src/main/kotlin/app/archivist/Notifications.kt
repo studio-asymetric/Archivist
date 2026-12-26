@@ -16,6 +16,7 @@ object Notifications {
     const val EVENING = 1
     const val MORNING = 2
     const val WORKING = 3
+    private const val NIGHT = 8
 
     private fun plural(n: Int) = if (n == 1) "1 video" else "$n videos"
 
@@ -59,6 +60,31 @@ object Notifications {
         builder.addAction(action(context, "Not tonight", Scheduler.broadcast(context, Scheduler.DECLINE)))
         manager(context).notify(EVENING, builder.build())
     }
+
+    /** Quiet, and gone as soon as the work starts. */
+    fun night(context: Context) = manager(context).notify(
+        NIGHT,
+        builder(context, "work")
+            .setContentTitle("It's compressing time")
+            .setContentText(Night.waiting(context))
+            .setStyle(Notification.BigTextStyle().bigText(Night.waiting(context)))
+            .setContentIntent(open(context, "queue"))
+            .setAutoCancel(true)
+            .build(),
+    )
+
+    fun cancelNight(context: Context) = manager(context).cancel(NIGHT)
+
+    fun report(context: Context, title: String, text: String) = manager(context).notify(
+        MORNING,
+        builder(context, "ask")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open(context, if (Store.get(context).get(Status.REVIEW).isEmpty()) "queue" else "review"))
+            .setAutoCancel(true)
+            .build(),
+    )
 
     fun morning(context: Context) {
         val items = Store.get(context).get(Status.REVIEW)

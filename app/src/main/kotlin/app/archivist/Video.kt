@@ -71,6 +71,17 @@ private fun rotationOf(context: Context, uri: Uri): Int {
     }
 }
 
+/** Puts pieces of one section together. They were made with the same settings, so they share a header. */
+internal fun joinPieces(pieces: List<File>, target: File) = target.outputStream().buffered().use { out ->
+    pieces.forEachIndexed { i, piece ->
+        DataInputStream(piece.inputStream().buffered()).use { input ->
+            val header = ByteArray(input.readInt()).also { input.readFully(it) }
+            if (i == 0) DataOutputStream(out).apply { writeInt(header.size); write(header); flush() }
+            input.copyTo(out)
+        }
+    }
+}
+
 /** Saved next to the sections, so it is still known after an interruption. */
 private fun note(section: File, width: Int, height: Int, rotation: Int) =
     File(section.parentFile, "format").writeText("$width $height $rotation")
@@ -105,11 +116,13 @@ object SoftwareEncoder {
     /**
      * Returns the number of frames encoded. [frame] is called after each with its time, to show
      * progress and wait out heat. [probe] says when HDR comes in: it is kept in
-     * 10 bits all the way through, unless [spec] asks for ordinary colours.
+     * 10 bits all the way through, unless [spec] asks for ordinary colours. [pause] is asked after
+     * each frame, with its time and how many frames the encoder still holds back, whether to end
+     * here and leave the rest for another call.
      */
     suspend fun section(
         context: Context, source: Uri, target: File, spec: Spec, fps: Int,
-        startUs: Long, endUs: Long, probe: Probe? = null, frame: suspend (Long) -> Unit,
+        startUs: Long, endUs: Long, probe: Probe? = null, pause: ((Long, Int) -> Boolean)? = null, frame: suspend (Long) -> Unit,
     ): Int {
         val hlg = probe?.hlg == true
         val tenBit = probe?.tenBit == true
@@ -142,10 +155,14 @@ object SoftwareEncoder {
             val info = MediaCodec.BufferInfo()
             var fed = false
             var frames = 0
+            var out = 0
             // A decoder can fall silent without ever saying why. Waiting for it would block the queue.
             var heard = SystemClock.elapsedRealtime()
             fun drain(data: ByteArray?) {
-                if (data != null) packets!!.add(X265.pts(handle), X265.key(handle), data)
+                if (data != null) {
+                    packets!!.add(X265.pts(handle), X265.key(handle), data)
+                    out++
+                }
             }
             while (true) {
                 coroutineContext.ensureActive()
@@ -212,6 +229,10 @@ object SoftwareEncoder {
                     )
                     frames++
                     frame(time)
+                    if (pause?.invoke(time, frames - out) == true) {
+                        codec.releaseOutputBuffer(o, false)
+                        break
+                    }
                 }
                 // After [frame], which may have waited for the phone to cool down.
                 heard = SystemClock.elapsedRealtime()
@@ -219,7 +240,11 @@ object SoftwareEncoder {
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || time - 500_000 >= endUs) break
             }
             if (handle != 0L) {
-                while (true) drain(X265.flush(handle) ?: break)
+                while (true) {
+                    // The slow efforts still have minutes of work here.
+                    coroutineContext.ensureActive()
+                    drain(X265.flush(handle) ?: break)
+                }
             }
             return frames
         } finally {

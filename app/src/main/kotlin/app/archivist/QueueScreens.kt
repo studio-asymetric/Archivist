@@ -213,7 +213,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
     var folder by left.folder
     var choosingFolder by remember { mutableStateOf(false) }
     var defining by remember { mutableStateOf(false) }
-    var threshold by remember { mutableIntStateOf(settings.threshold) }
+    var threshold by remember { mutableIntStateOf(settings.browseThreshold) }
     var chosen by remember { mutableStateOf(setOf<android.net.Uri>()) }
     val predictions = remember { mutableStateMapOf<android.net.Uri, String>() }
 
@@ -226,7 +226,8 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
         .filter { showing != Show.OPEN || known[it.uri]?.status !in COMPRESSED }
         .filter {
             !worthwhileOnly || (
-                Rules.isWatched(it.folder, watched) && it.uri !in known &&
+                // Watched folders are for the automatic work; here the folder is chosen on the page.
+                (!startWithOlder || Rules.isWatched(it.folder, watched)) && it.uri !in known &&
                     Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, threshold)
                 )
         }
@@ -369,7 +370,8 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                     Text("What is worth compressing?", style = MaterialTheme.typography.headlineSmall)
                     Text("Videos that use a lot of data for every second. Those shrink the most. You decide where the line is.")
                     Text("Above ${threshold / 1_000_000} Mbit/s", style = MaterialTheme.typography.titleMedium)
-                    Slider(threshold / 1_000_000f, { threshold = it.roundToInt() * 1_000_000; settings.threshold = threshold }, valueRange = 5f..40f)
+                    Slider(threshold / 1_000_000f, { threshold = it.roundToInt() * 1_000_000; settings.browseThreshold = threshold }, valueRange = 5f..40f)
+                    Text("Only for looking through Videos. Automatic compressing has its own limit in Settings.", style = MaterialTheme.typography.bodySmall)
                     Text(Rules.LIMIT_WHY, style = MaterialTheme.typography.titleSmall)
                     Text(Rules.limitInWords(threshold), style = MaterialTheme.typography.bodyMedium)
                     Text(
@@ -426,7 +428,7 @@ fun Library(startWithOlder: Boolean, settingsPage: () -> Unit = {}, queued: () -
                         if (all == null) {
                             Text("Looking…")
                         } else if (shown.isEmpty()) {
-                            Text(if (worthwhileOnly) "Nothing left to do here. Your watched folders have no large videos waiting." else if (showing == Show.OPEN) "Every video here is compressed already." else "No videos found.")
+                            Text(if (worthwhileOnly) if (startWithOlder) "Nothing left to do here. Your watched folders have no large videos waiting." else "No videos above your limit are waiting here." else if (showing == Show.OPEN) "Every video here is compressed already." else "No videos found.")
                         }
                     }
                 }

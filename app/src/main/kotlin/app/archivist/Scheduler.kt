@@ -26,6 +26,7 @@ object Scheduler {
     const val RESUME_TONIGHT = "app.archivist.RESUME_TONIGHT"
     const val DECLINE = "app.archivist.DECLINE"
     const val CHECK = "app.archivist.CHECK"
+    const val NIGHT = "app.archivist.NIGHT"
     private const val NIGHT_WORK = "night"
     private const val NOW_WORK = "now"
 
@@ -70,12 +71,29 @@ object Scheduler {
             time >= settings.plugInTime.minusMinutes(30) || time < settings.wakeTime
         }
         if (night) alarm(context, MORNING, Rules.next(settings.wakeTime, LocalDateTime.now()))
-        else Notifications.morning(context)
+        else morning(context)
+    }
+
+    /** What came of the night, or why nothing did. Finished videos of other days are only a reminder. */
+    fun morning(context: Context) {
+        val said = Night.close(context)?.let { Night.report(it, Night.size(context)) }
+        Notifications.cancelNight(context)
+        if (said != null) {
+            Report.add(context, "Morning report: ${said.first}")
+            Notifications.report(context, said.first, said.second)
+        } else Notifications.morning(context)
+    }
+
+    /** The night's hours have begun: say what it takes for the work to start. */
+    fun night(context: Context) {
+        val waiting = Store.get(context).get(Status.PLANNED).any { !it.urgent }
+        if (waiting && !NightWorker.working && Night.isNow(context)) Notifications.night(context)
     }
 
     /** Android starts the work once the phone is charging and left alone. */
     fun startNight(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         NightReady.planned(context)
+        Night.wanted(context)
         val constraints = Constraints.Builder()
             .setRequiresCharging(true)
             .setRequiresDeviceIdle(true)
@@ -88,6 +106,9 @@ object Scheduler {
             NIGHT_WORK, policy,
             OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).setInitialDelay(wait, TimeUnit.MINUTES).build(),
         )
+        // The night always gets an answer in the morning, above all when nothing ran.
+        val now = LocalDateTime.now()
+        alarm(context, MORNING, Rules.next(settings.wakeTime, if (wait == 0L) now else Rules.next(settings.plugInTime, now)))
     }
 
     /** Looks again in a while whether the night is still moving. */
@@ -173,7 +194,14 @@ object Scheduler {
         if (planned.isEmpty() && Media.older(context)) planned = store.get(Status.PLANNED).filter { !it.urgent }
         if (planned.isNotEmpty()) {
             Notifications.evening(context, NightPlan.of(context).tonight.ifEmpty { planned })
-            if (Settings(context).compressIfIgnored) startNight(context) else stopNight(context)
+            Night.begin(context, planned.size)
+            if (Settings(context).compressIfIgnored) startNight(context) else {
+                // Without a yes nothing was promised.
+                Night.declined(context, true)
+                stopNight(context)
+            }
+            val settings = Settings(context)
+            alarm(context, NIGHT, Rules.next(settings.plugInTime, LocalDateTime.now()))
         }
         remind(context)
         // Pause holds until the user says otherwise; the evening is when to ask.
@@ -204,10 +232,11 @@ class AlarmReceiver : BroadcastReceiver() {
                         Scheduler.resume(app)
                     }
                     Scheduler.FINISH -> Scheduler.finishTonight(app)
-                    Scheduler.MORNING -> Notifications.morning(app)
+                    Scheduler.MORNING -> Scheduler.morning(app)
+                    Scheduler.NIGHT -> Scheduler.night(app)
                     Scheduler.CHECK -> Scheduler.check(app)
                     Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
-                    Scheduler.DECLINE -> { Scheduler.stopNight(app); Notifications.cancelEvening(app) }
+                    Scheduler.DECLINE -> { Night.declined(app, true); Scheduler.stopNight(app); Notifications.cancelEvening(app) }
                     Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                         // After an update its own announcement has done its job.
                         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Notifications.cancelNews(app)

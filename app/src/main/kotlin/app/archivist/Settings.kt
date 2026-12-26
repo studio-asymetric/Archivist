@@ -129,6 +129,16 @@ class Settings(context: Context) {
         get() = prefs.getLong("longModeAgain", 0)
         set(v) = prefs.edit().putLong("longModeAgain", v).apply()
 
+    /** The video whose forecast was begun last and not finished. */
+    var forecasting: Long
+        get() = prefs.getLong("forecasting", -1)
+        set(v) = prefs.edit().putLong("forecasting", v).apply()
+
+    /** The same for the kind of long mode "compress now" uses. Android counts the two apart. */
+    var longNowAgain: Long
+        get() = prefs.getLong("longNowAgain", 0)
+        set(v) = prefs.edit().putLong("longNowAgain", v).apply()
+
     /** How the most recent video ended, shown in the app. */
     var lastResult: String?
         get() = prefs.getString("lastResult", null)
@@ -137,6 +147,14 @@ class Settings(context: Context) {
     var threshold: Int
         get() = prefs.getInt("threshold", 16_000_000)
         set(v) = prefs.edit().putInt("threshold", v).apply()
+
+    /**
+     * The same kind of limit for looking through Videos by hand. It starts where [threshold] stands
+     * the first time it is needed; from then on neither moves the other.
+     */
+    var browseThreshold: Int
+        get() = if (prefs.contains("browseThreshold")) prefs.getInt("browseThreshold", 0) else threshold.also { browseThreshold = it }
+        set(v) = prefs.edit().putInt("browseThreshold", v).apply()
 
     var plugInTime: LocalTime
         get() = LocalTime.ofSecondOfDay(prefs.getInt("plugIn", 0).toLong())

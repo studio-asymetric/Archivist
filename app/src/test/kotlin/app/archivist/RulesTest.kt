@@ -223,4 +223,30 @@ class RulesTest {
         assertEquals(10f, speed("slow", mapOf("fast" to 30f), emptyMap()), 0.01f)
         assertEquals(0f, speed("slow", emptyMap(), emptyMap()), 0f)
     }
+
+    @Test fun the_morning_says_what_happened_or_why_not() {
+        fun title(log: Night.Log) = Night.report(log) { "$it B" }?.first
+        fun text(log: Night.Log) = Night.report(log) { "$it B" }?.second.orEmpty()
+        assertEquals("Last night: 6 videos done", title(Night.Log(planned = 9, done = 6, saved = 2100)))
+        assertTrue("2100 B" in text(Night.Log(planned = 9, done = 6, saved = 2100)))
+        // The first night on the real phone: hours of work and nothing finished.
+        val long = Night.Log(planned = 45, workedMs = 3 * 3_600_000L, charged = true, percent = 40)
+        assertEquals("Last night: no video finished yet", title(long))
+        assertTrue("40 %" in text(long))
+        assertTrue("not charging" in text(Night.Log(planned = 3)))
+        assertTrue("left alone" in text(Night.Log(planned = 3, charged = true)))
+        assertTrue("paused" in text(Night.Log(planned = 3, paused = true)))
+        assertEquals(null, title(Night.Log(planned = 3, declined = true)))
+        assertEquals(null, title(Night.Log()))
+    }
+
+    @Test fun the_diary_is_cut_to_the_chosen_time() {
+        val log = "2026-12-25 23:00:00 before\n2026-12-26 01:00:00 Could not compress: Error\n  at app.archivist.X\n2026-12-26 09:00:00 after\n"
+        fun at(text: String) = java.time.LocalDateTime.parse(text)
+        assertEquals(
+            "2026-12-26 01:00:00 Could not compress: Error\n  at app.archivist.X",
+            Report.between(log, at("2026-12-26T00:00"), at("2026-12-26T08:00")),
+        )
+        assertEquals("", Report.between(log, at("2026-12-20T00:00"), at("2026-12-21T00:00")))
+    }
 }

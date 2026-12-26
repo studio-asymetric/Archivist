@@ -203,6 +203,7 @@ class ChargeWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val now = LocalTime.now()
         if (now.hour >= 19 || now.hour < 5) {
             settings.plugInHistory += now.toSecondOfDay()
+            Night.charged(applicationContext)
             val history = settings.plugInHistory
             if (settings.learnHours && history.size >= 5) {
                 settings.plugInTime = LocalTime.ofSecondOfDay(Rules.typicalTime(history).toLong())

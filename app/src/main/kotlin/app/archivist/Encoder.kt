@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.text.format.Formatter
 import android.util.Log
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.abs
@@ -143,12 +145,16 @@ object Encoder {
             if (spec.software) {
                 val began = SystemClock.elapsedRealtime()
                 val fps = before.fps.roundToInt().coerceIn(1, 120).takeIf { before.fps > 0 } ?: 30
-                val frames = SoftwareEncoder.section(context, source, temporary, spec, fps, start, end, before) {
-                    progress((it.toFloat() / wholeUs).coerceIn(0f, 1f))
-                    coolDown(context)
+                val frames = inPieces(section, start, end) { piece, from, pause ->
+                    if (from > start) Report.add(context, "Part ${i + 1} of $count carries on at ${from / 1000} ms")
+                    progress((from.toFloat() / wholeUs).coerceIn(0f, 1f))
+                    SoftwareEncoder.section(context, source, piece, spec, fps, from, end, before, pause) {
+                        progress((it.toFloat() / wholeUs).coerceIn(0f, 1f))
+                        coolDown(context)
+                    }
                 }
-                if (frames == 0) throw Skip("Part of the video could not be read")
-                measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began)
+                if (frames == 0 && !temporary.exists()) throw Skip("Part of the video could not be read")
+                if (frames > 0) measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began)
             } else {
                 val until = minOf(end, wholeUs)
                 HardwareEncoder.section(context, source, temporary, spec, hardwareBitrate(spec, before), start, until, wholeUs) {
@@ -156,6 +162,9 @@ object Encoder {
                 }
             }
             if (!temporary.renameTo(section)) throw Skip("Could not save the result")
+            // Only now: until the section stands, they are all there is.
+            pieces(section).forEach { it.delete() }
+            Report.add(context, "Part ${i + 1} of $count done")
         }
         progress(1f)
         try {
@@ -173,6 +182,72 @@ object Encoder {
         }
         dir.deleteRecursively()
         return done
+    }
+
+    /** Android may stop the work every 10 minutes, on its slowest cores. What was made by then has to count. */
+    var pieceMs = 150_000L
+
+    /** When this turn has to be over, by the clock since the phone started, and what ends it. */
+    @Volatile var turnEnds = Long.MAX_VALUE
+    @Volatile var turnOver: () -> Unit = {}
+
+    private fun pieces(section: File) = section.parentFile!!.listFiles { f -> f.name.startsWith("piece-${section.name}-") && !f.name.endsWith(".tmp") }
+        .orEmpty().sortedBy { it.name.substringAfterLast('-').toLong() }
+
+    /**
+     * Makes one section in pieces of a few minutes' work, each kept as soon as it is done, and puts
+     * them together under the section's temporary name. A piece's name says where the next one starts.
+     * Returns the frames made in this call.
+     */
+    internal suspend fun inPieces(section: File, start: Long, end: Long, make: suspend (File, Long, (Long, Int) -> Boolean) -> Int): Int {
+        val dir = section.parentFile!!
+        val prefix = "piece-${section.name}-"
+        val whole = File(dir, section.name + ".tmp")
+        // Left behind half written, it must not pass for a finished one.
+        whole.delete()
+        var from = pieces(section).lastOrNull()?.name?.removePrefix(prefix)?.toLong() ?: start
+        var frames = 0
+        // The most frames in one piece, once a turn was too short for more.
+        val limit = File(dir, "piece-limit")
+        val most = runCatching { limit.readText().toInt() }.getOrDefault(Int.MAX_VALUE)
+        while (from < end) {
+            val piece = File(dir, "$prefix$from.tmp")
+            val began = SystemClock.elapsedRealtime()
+            var stopped = -1L
+            var fed = 0
+            val short = turnEnds != Long.MAX_VALUE
+            val made = make(piece, from) { time, held ->
+                fed++
+                val now = SystemClock.elapsedRealtime()
+                // The encoder looks dozens of frames ahead. With a slow effort those alone take minutes.
+                val left = if (fed > held) (now - began) / (fed - held) * held else 0
+                val stop = now - began + left >= pieceMs || now + left >= turnEnds - 60_000 || short && fed >= most
+                if (stop) stopped = time
+                // Should Android end the turn before this piece is done, the next one tries half of it.
+                // Written down now, because an app that Android freezes gets no chance to later.
+                if (short && (stop || now - began >= pieceMs)) limit.writeText("${(fed / 2).coerceAtLeast(5)}")
+                stop
+            }
+            if (short) if (most == Int.MAX_VALUE) limit.delete() else limit.writeText("$most")
+            frames += made
+            // Nothing after the last frame of the piece before.
+            if (made == 0) {
+                piece.delete()
+                break
+            }
+            from = if (stopped < 0) end else stopped + 1
+            if (!piece.renameTo(File(dir, "$prefix$from"))) throw Skip("Could not save the result")
+            // Another one like it would not be done in time.
+            val now = SystemClock.elapsedRealtime()
+            if (from < end && now + (now - began) >= turnEnds) {
+                turnOver()
+                currentCoroutineContext().ensureActive()
+            }
+        }
+        val pieces = pieces(section)
+        if (pieces.isEmpty()) return 0
+        if (pieces.size == 1) pieces.single().renameTo(whole) else joinPieces(pieces, whole)
+        return frames
     }
 
     /** Real work corrects the benchmark's guess, including how the phone slows when hot. */

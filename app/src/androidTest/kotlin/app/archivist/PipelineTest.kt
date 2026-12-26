@@ -461,6 +461,69 @@ class PipelineTest {
         assertEquals(listOf("by hand"), store.get(Status.PLANNED).map { it.name })
     }
 
+    @Test fun the_limits_for_automatic_and_by_hand_are_apart() {
+        val settings = Settings(context)
+        val before = settings.threshold
+        context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().remove("browseThreshold").commit()
+        try {
+            settings.threshold = 6_000_000
+            assertEquals(6_000_000, settings.browseThreshold)
+            settings.threshold = 20_000_000
+            assertEquals(6_000_000, settings.browseThreshold)
+            settings.browseThreshold = 9_000_000
+            assertEquals(20_000_000, settings.threshold)
+        } finally {
+            settings.threshold = before
+        }
+    }
+
+    /** Android may stop the work every 10 minutes. However slow the phone, what was made must count. */
+    @Test fun a_section_is_made_in_pieces_that_survive_a_stop() = runBlocking {
+        val probe = Media.probe(context, video)
+        val spec = Settings(context).spec(true).copy(effort = "fast")
+        val dir = File(context.filesDir, "pieces-test").apply { deleteRecursively(); mkdirs() }
+        val end = 2_000_000L
+        suspend fun make(section: File) = Encoder.inPieces(section, 0, end) { piece, from, pause ->
+            SoftwareEncoder.section(context, video, piece, spec, 30, from, end, probe, pause) {}
+        }
+        fun times(file: File) = java.io.DataInputStream(file.inputStream().buffered()).use { input ->
+            input.skipBytes(input.readInt())
+            buildList {
+                while (true) {
+                    add(try { input.readLong() } catch (_: java.io.EOFException) { break })
+                    input.readBoolean()
+                    input.skipBytes(input.readInt())
+                }
+            }.sorted()
+        }
+        try {
+            val whole = File(dir, "section-00000")
+            make(whole)
+            val expected = times(File(whole.path + ".tmp"))
+            Encoder.pieceMs = 0
+            val cut = File(dir, "section-00001")
+            // Told to stop after the first piece, as when Android's 10 minutes are over.
+            Encoder.turnEnds = 0
+            val turn = launch(kotlinx.coroutines.Dispatchers.Default) {
+                Encoder.turnOver = { coroutineContext[kotlinx.coroutines.Job]!!.cancel() }
+                make(cut)
+            }
+            turn.join()
+            assertTrue(turn.isCancelled)
+            assertEquals(1, dir.list()!!.count { it.startsWith("piece-section-00001-") })
+            Encoder.turnEnds = Long.MAX_VALUE
+            Encoder.pieceMs = 200
+            // The next turn carries on behind it instead of starting over.
+            assertEquals(expected.size - 1, make(cut))
+            assertEquals(expected, times(File(cut.path + ".tmp")))
+        } finally {
+            Encoder.pieceMs = 150_000
+            Encoder.turnEnds = Long.MAX_VALUE
+            Encoder.turnOver = {}
+            dir.deleteRecursively()
+        }
+    }
+
     /** On a new phone every old video was added on the same day, so only the filming date tells. */
     @Test fun older_videos_come_by_when_they_were_filmed() = runBlocking {
         Settings(context).olderWhenQuiet = true

@@ -29,6 +29,8 @@ sealed interface Sent {
 object Report {
     private const val SERVER = "https://reports.asymetric.studio/v1/reports"
     private const val LOG = 60_000
+    /** What stays on the phone, so a night from days ago can still be sent. */
+    private const val KEPT = 400_000
     private const val CRASH = 20_000
     private val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -41,11 +43,43 @@ object Report {
         runCatching {
             val log = file(context)
             log.appendText("${time.format(LocalDateTime.now())} $line\n")
-            if (log.length() > LOG) log.writeText(log.readText().takeLast(LOG / 2).substringAfter('\n'))
+            if (log.length() > KEPT) log.writeText(log.readText().takeLast(KEPT / 2).substringAfter('\n'))
         }
     }
 
     fun read(context: Context): String = runCatching { file(context).readText() }.getOrDefault("").takeLast(LOG)
+
+    /** The diary between two moments, and whether some of its beginning had to be left out. */
+    fun read(context: Context, from: LocalDateTime, to: LocalDateTime): Pair<String, Boolean> {
+        val all = between(runCatching { file(context).readText() }.getOrDefault(""), from, to)
+        return if (all.length <= LOG) all to false else all.takeLast(LOG).substringAfter('\n') to true
+    }
+
+    /** Lines without a time, like those of an error, belong to the one before. */
+    fun between(log: String, from: LocalDateTime, to: LocalDateTime): String {
+        var inside = false
+        return log.lineSequence().filter { line ->
+            runCatching { LocalDateTime.parse(line.take(19), time) }.getOrNull()?.let { inside = it >= from && it <= to }
+            inside && line.isNotBlank()
+        }.joinToString("\n")
+    }
+
+    /** How the phone is doing: what decides whether Android lets the work run. */
+    fun phone(context: Context) = runCatching {
+        val battery = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val usage = context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+        val level = battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val heat = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10
+        add(
+            context,
+            "Phone: battery $level %, $heat °C, ${if (context.getSystemService(android.os.BatteryManager::class.java).isCharging) "charging" else "not charging"}, " +
+                "screen ${if (power.isInteractive) "on" else "off"}, heat level ${power.currentThermalStatus}, " +
+                "battery limits ${if (power.isIgnoringBatteryOptimizations(context.packageName)) "off" else "on"}, " +
+                "battery saver ${if (power.isPowerSaveMode) "on" else "off"}, standby group ${usage.appStandbyBucket}, " +
+                "free space ${context.filesDir.usableSpace / 1_000_000_000} GB",
+        )
+    }
 
     /** Where it broke, without the error's own words: those often carry file names and addresses. */
     fun trace(e: Throwable): String = generateSequence(e) { it.cause }.take(4).joinToString("\ncaused by ") { one ->
@@ -77,13 +111,20 @@ object Report {
 
     /** Notes how the app last closed, once. Android killing it during work, or native code crashing, counts as a crash. */
     fun lastExit(context: Context) {
-        val exit = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return
+        val exits = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10)
+        val exit = exits.firstOrNull() ?: return
         val prefs = prefs(context)
         if (prefs.getLong("exit", 0) == exit.timestamp) return
         val working = prefs.getBoolean("round", false)
+        val told = prefs.getLong("exit", 0)
         prefs.edit().putLong("exit", exit.timestamp).putBoolean("round", false).apply()
-        val line = "reason ${exit.reason}, status ${exit.status}, memory ${exit.pss} kB"
-        add(context, "The app had closed: $line")
+        fun words(e: ApplicationExitInfo) = "reason ${e.reason}, status ${e.status}, memory ${e.pss} kB"
+        val line = words(exit)
+        // The very first time only the latest: the ones before belong to no diary.
+        exits.filter { it.timestamp > told && (told > 0 || it == exit) }.reversed().forEach {
+            val at = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it.timestamp), java.time.ZoneId.systemDefault())
+            add(context, "The app had closed at ${time.format(at)}: ${words(it)}")
+        }
         val native = exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
         val killed = working && exit.reason in listOf(
             ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_SIGNALED,
@@ -151,6 +192,9 @@ class App : Application() {
             Report.crashed(this, Report.trace(e))
             usual?.uncaughtException(thread, e)
         }
+        // Nothing is being compressed in an app that has only just opened. After it was closed in the
+        // middle of the night, the video would otherwise say "Starting…" until the next night.
+        runCatching { Store.get(this).run { get(Status.ENCODING).forEach { save(it.copy(status = Status.PLANNED)) } } }
         Report.lastExit(this)
         Report.sendCrash(this)
         Updates.schedule(this)

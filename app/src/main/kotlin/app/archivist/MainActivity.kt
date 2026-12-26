@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Opening the app gives it Android's daily allowance for long work back.
         Settings(this).longModeAgain = 0
+        Settings(this).longNowAgain = 0
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -209,7 +210,7 @@ private fun Home(go: (String) -> Unit) {
             val watched = settings.folders
             Media.library(context).count {
                 Rules.isWatched(it.folder, watched) && it.supported && store.byUri(it.uri) == null &&
-                    Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, settings.threshold)
+                    Rules.isAboveThreshold(it.size, it.durationMs, it.width, it.height, 30f, settings.browseThreshold)
             }
         }
     }
@@ -418,10 +419,12 @@ private fun Status() {
                         val title = when {
                             waiting.any { it.urgent } -> "Starting…"
                             waiting.isEmpty() && paused.isNotEmpty() -> "Paused. Tap to look inside."
+                            waiting.isNotEmpty() && Night.isNow(context) -> "It's compressing time"
                             waiting.isNotEmpty() -> "Waiting until the phone is charging and left alone"
                             else -> "Nothing is being compressed"
                         }
                         Text(title, style = MaterialTheme.typography.titleMedium)
+                        if (waiting.any { !it.urgent } && Night.isNow(context)) Text(Night.waiting(context), style = MaterialTheme.typography.bodyMedium)
                         Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }

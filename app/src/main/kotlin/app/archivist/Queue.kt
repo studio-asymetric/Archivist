@@ -67,10 +67,11 @@ private fun section(item: Item) = when {
     else -> Section.TONIGHT
 }
 
-private fun lines(items: List<Item>): List<Line> = buildList {
+/** [starting] stands under "Compressing now" already, while the work on it is still getting ready. */
+private fun lines(items: List<Item>, starting: Long? = null): List<Line> = buildList {
     Section.entries.forEach { s ->
         add(Line.Head(s))
-        val here = items.filter { section(it) == s }
+        val here = items.filter { (if (it.id == starting) Section.NOW else section(it)) == s }
         if (here.isEmpty()) add(Line.Empty(s)) else here.forEach { add(Line.Video(it.id)) }
     }
     if (items.any { section(it) == Section.TONIGHT }) add(Line.Night())
@@ -209,7 +210,9 @@ fun Queue(review: () -> Unit) {
     var held by remember { mutableStateOf<Long?>(null) }
     var moving by remember { mutableStateOf<List<Line>?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
-    val shown = moving ?: lines(queue)
+    // The one before still has to stop, which takes a moment. The next one is shown as chosen meanwhile.
+    val starting = if (queue.any { it.status == Status.ENCODING }) null else queue.firstOrNull { it.urgent && it.status == Status.PLANNED }?.id
+    val shown = moving ?: lines(queue, starting)
     val list = rememberLazyListState()
 
     fun ids(order: List<Line>, wanted: Section) = order.indices
@@ -253,7 +256,8 @@ fun Queue(review: () -> Unit) {
         }
         val from = section(item)
         val to = sectionAt(order, order.indexOfFirst { it.key == id })
-        val next = ids(order, Section.NEXT)
+        // One that is starting is still first in line.
+        val next = ids(order, Section.NOW).filter { it == starting && it != id } + ids(order, Section.NEXT)
         val tonight = ids(order, Section.TONIGHT)
         if (to != from) tick(HapticFeedbackConstants.CONFIRM)
         // Kept as dropped until it is stored, or until the question is answered.
@@ -301,7 +305,7 @@ fun Queue(review: () -> Unit) {
                 val top = own.offset + offset
                 val step = when {
                     top < info.viewportStartOffset + own.size -> -12f
-                    top + own.size > info.viewportEndOffset - own.size -> 12f
+                    top + own.size > info.viewportEndOffset - info.afterContentPadding - own.size -> 12f
                     else -> 0f
                 }
                 if (step != 0f) offset += list.scrollBy(step)
@@ -342,8 +346,9 @@ fun Queue(review: () -> Unit) {
         }
     }
 
-    Column {
-        LazyColumn(Modifier.weight(1f), list, PaddingValues(top = LocalTopSpace.current, bottom = 8.dp)) {
+    // The list runs on behind the dock, down to the edge of the screen.
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current + 8.dp)) {
             item("title") {
                 Column {
                     Title("Queue")
@@ -378,7 +383,7 @@ fun Queue(review: () -> Unit) {
                     )
                     is Line.Night -> Column(Modifier.animateItem().padding(top = 8.dp)) {
                         val tonight = queue.filter { section(it) == Section.TONIGHT && it.status == Status.PLANNED }
-                        Text("Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
+                        Text(if (Night.isNow(context)) Night.waiting(context) else "Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
                         plan?.let { p ->
                             val over = p.own.size - p.fits
                             val text = when {
@@ -403,17 +408,18 @@ fun Queue(review: () -> Unit) {
                                 Notifications.cancelEvening(context)
                                 Toast.makeText(context, "Will start once charging and idle", Toast.LENGTH_LONG).show()
                             }) { Text("Compress tonight") }
-                            TextButton(onClick = { Scheduler.stopNight(context); Notifications.cancelEvening(context) }) { Text("Not tonight") }
+                            TextButton(onClick = { Night.declined(context, true); Scheduler.stopNight(context); Notifications.cancelEvening(context) }) { Text("Not tonight") }
                         }
                     }
                     is Line.Video -> {
                         val item = byId[line.id] ?: return@items
                         val lifted = held == item.id
-                        val active = running?.takeIf { it.id == item.id }
+                        val active = running?.takeIf { it.id == item.id && item.status == Status.ENCODING }
                         val state = when {
                             item.status == Status.PAUSED -> "Paused"
                             active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
-                            item.urgent -> if (running != null) "Waiting" else "Starting…"
+                            item.id == starting || item.status == Status.ENCODING -> "Starting…"
+                            item.urgent -> "Waiting"
                             // Stands once below the list, for all of them.
                             else -> null
                         }
@@ -427,7 +433,7 @@ fun Queue(review: () -> Unit) {
                         val start by rememberUpdatedState({
                             if (held == null) {
                                 held = grip.id
-                                moving = lines(queue)
+                                moving = lines(queue, starting)
                                 offset = 0f
                                 tick(HapticFeedbackConstants.LONG_PRESS)
                             }
@@ -472,6 +478,7 @@ fun Queue(review: () -> Unit) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     // One being compressed says itself how long it still takes.
                                     Facts(listOfNotNull(state, size(item.size)).joinToString(" · "), plan?.times?.get(item.id).takeIf { active == null })
+                                    if (item.id == starting) LinearProgressIndicator(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(3.dp))
                                     // Only what is most often wanted here; the rest is behind the dots.
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         fun press(run: () -> Unit): () -> Unit = { tick(HapticFeedbackConstants.CONFIRM); run() }
@@ -546,7 +553,7 @@ fun Queue(review: () -> Unit) {
                 }
             }
         }
-        AnimatedVisibility(removed != null) {
+        AnimatedVisibility(removed != null, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalDockSpace.current)) {
             Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Removed from the queue", Modifier.weight(1f))
@@ -554,7 +561,6 @@ fun Queue(review: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(LocalDockSpace.current))
     }
 }
 

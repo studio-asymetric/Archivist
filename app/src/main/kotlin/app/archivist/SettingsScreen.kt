@@ -69,8 +69,10 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
         }
     }
 
+    // Held outside, or every change would send the page back to its top.
+    val scroll = rememberScrollState()
     key(version) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(scroll).padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title(if (first) "Set up Archivist" else "Settings", back)
             if (first) Text("Videos are compressed on this phone while it charges. Nothing is replaced until you say so.")
             if (!readable || !Media.canReadLocation(context)) {
@@ -153,6 +155,21 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                         context.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
                     }
                 }
+            }
+
+            Group("Notifications")
+            Section {
+                Spacer(Modifier.height(12.dp))
+                Toggle("Sound when a video from Compress now is ready", settings.readySound) { changed { settings.readySound = it } }
+                Line()
+                Spacer(Modifier.height(4.dp))
+                Toggle("Remind me when the night's hours begin", settings.nightReminder) {
+                    changed {
+                        settings.nightReminder = it
+                        if (!it) Notifications.cancelNight(context)
+                    }
+                }
+                TextButton(onClick = { Notifications.settings(context) }) { Text("All notification settings on this phone") }
             }
 
             Group("This phone")

@@ -62,15 +62,24 @@ object Notifications {
     }
 
     /** Quiet, and gone as soon as the work starts. */
-    fun night(context: Context) = manager(context).notify(
-        NIGHT,
-        builder(context, "work")
-            .setContentTitle("It's compressing time")
-            .setContentText(Night.waiting(context))
-            .setStyle(Notification.BigTextStyle().bigText(Night.waiting(context)))
-            .setContentIntent(open(context, "queue"))
-            .setAutoCancel(true)
-            .build(),
+    fun night(context: Context) {
+        if (!Settings(context).nightReminder) return
+        manager(context).notify(
+            NIGHT,
+            builder(context, "work")
+                .setContentTitle("It's compressing time")
+                .setContentText(Night.waiting(context))
+                .setStyle(Notification.BigTextStyle().bigText(Night.waiting(context)))
+                .setContentIntent(open(context, "queue"))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    /** Android's own page for this app's notifications. */
+    fun settings(context: Context) = context.startActivity(
+        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
     )
 
     fun cancelNight(context: Context) = manager(context).cancel(NIGHT)
@@ -202,9 +211,18 @@ object Notifications {
 
     fun result(context: Context, item: Item, text: String) {
         val done = text.startsWith("Ready")
+        // A channel's sound is fixed once it exists, so there is one of each.
+        val loud = Settings(context).readySound
+        val channel = if (loud) "ready_sound" else "ready_quiet"
+        manager(context).createNotificationChannel(
+            NotificationChannel(
+                channel, if (loud) "Video ready, with sound" else "Video ready, silent",
+                if (loud) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
         manager(context).notify(
             RESULT + item.id.toInt(),
-            builder(context, "ask")
+            builder(context, channel)
                 .setContentTitle(item.name)
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))

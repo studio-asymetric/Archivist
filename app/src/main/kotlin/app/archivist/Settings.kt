@@ -129,6 +129,16 @@ class Settings(context: Context) {
         get() = prefs.getLong("longModeAgain", 0)
         set(v) = prefs.edit().putLong("longModeAgain", v).apply()
 
+    /** Off: the notification that a "compress now" video is ready comes silently. */
+    var readySound: Boolean
+        get() = prefs.getBoolean("readySound", false)
+        set(v) = prefs.edit().putBoolean("readySound", v).apply()
+
+    /** The notification at the start of the night's hours, which says what to do with the phone. */
+    var nightReminder: Boolean
+        get() = prefs.getBoolean("nightReminder", true)
+        set(v) = prefs.edit().putBoolean("nightReminder", v).apply()
+
     /** The video whose forecast was begun last and not finished. */
     var forecasting: Long
         get() = prefs.getLong("forecasting", -1)

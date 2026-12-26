@@ -1,5 +1,13 @@
 package app.archivist
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -123,8 +131,25 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
     }
     val colours = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
+    // Pulled down it follows the finger, and far or fast enough it is put away, like "Later".
+    val pulled = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var height by remember { mutableIntStateOf(1) }
     Surface(
-        modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 384.dp).fillMaxWidth()
+        modifier.onSizeChanged { height = it.height }.offset { IntOffset(0, pulled.value.roundToInt()) }
+            .draggable(
+                rememberDraggableState { dy -> scope.launch { pulled.snapTo((pulled.value + dy).coerceAtLeast(0f)) } },
+                Orientation.Vertical,
+                onDragStopped = { speed ->
+                    if (pulled.value > height / 3 || speed > 1500f) {
+                        pulled.animateTo(height.toFloat(), quick(140))
+                        later()
+                    } else {
+                        pulled.animateTo(0f, quick(180))
+                    }
+                },
+            )
+            .padding(horizontal = 16.dp).padding(bottom = 8.dp).widthIn(max = 384.dp).fillMaxWidth()
             .shadow(10.dp, shape).clip(shape).frosted(backdrop),
         shape = shape,
         color = colours.surfaceContainerLowest.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.86f else 1f),
@@ -135,6 +160,8 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
             Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
                 WorkingField(Modifier.matchParentSize())
                 WorkingDots(Modifier.matchParentSize())
+                // Says that it can be pulled.
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(36.dp, 4.dp).background(colours.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
             }
             Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Version ${update.version} is ready", style = MaterialTheme.typography.titleMedium)
@@ -189,6 +216,19 @@ fun UpdatePanel(update: Update, backdrop: Backdrop, modifier: Modifier, later: (
                     }
                 }
             }
+        }
+    }
+}
+
+/** The way back to a newer version whose card was closed; it stands last on its page. */
+@Composable
+fun UpdateCard(open: () -> Unit) {
+    val context = LocalContext.current
+    val away = remember(Phone.returns, Updates.turns) { Updates.putAway(context) } ?: return
+    Panel(onClick = { Updates.bringBack(context); Phone.returns++; open() }) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Version ${away.version} is ready", style = MaterialTheme.typography.titleMedium)
+            Text("Tap to install it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

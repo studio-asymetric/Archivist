@@ -269,6 +269,7 @@ private fun Home(go: (String) -> Unit) {
             }
         }
         SkipPopup()
+        UpdateCard {}
     }
     if (confirmPurge) {
         AlertDialog(

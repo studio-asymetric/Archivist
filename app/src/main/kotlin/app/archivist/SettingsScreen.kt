@@ -75,15 +75,6 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
         Column(Modifier.verticalScroll(scroll).padding(top = LocalTopSpace.current, bottom = LocalDockSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title(if (first) "Set up Archivist" else "Settings", back)
             if (first) Text("Videos are compressed on this phone while it charges. Nothing is replaced until you say so.")
-            // The update card was closed: this is the way back to it.
-            val away = remember(Phone.returns) { Updates.putAway(context) }
-            val go = LocalGo.current
-            if (away != null && !first) Panel(onClick = { Updates.bringBack(context); Phone.returns++; go("home") }) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Version ${away.version} is ready", style = MaterialTheme.typography.titleMedium)
-                    Text("Tap to see it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
-            }
             if (!readable || !Media.canReadLocation(context)) {
                 Button(onClick = { ask.launch(Media.permissions()) }) { Text("Allow access to videos") }
             }
@@ -235,6 +226,8 @@ fun SettingsScreen(first: Boolean, back: (() -> Unit)? = null, done: () -> Unit)
                 TextButton(onClick = { licences = true }) { Text("Open source licences") }
                 if (licences) Licences { licences = false }
             }
+            val go = LocalGo.current
+            if (!first) UpdateCard { go("home") }
             if (first) Button(
                 enabled = readable && settings.folders.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),

@@ -1,6 +1,9 @@
 package app.archivist
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -85,13 +88,19 @@ object Updates {
         return Update(tag.removePrefix("v"), news(prefs.getString("notes", "")!!))
     }
 
+    /** Bumped when the card is closed or called back, so that pages offering it look again. */
+    var turns by mutableIntStateOf(0)
+        private set
+
     fun bringBack(context: Context) {
+        turns++
         context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().remove("dismissed").apply()
     }
 
     /** "Later" holds until there is a version newer still. */
     fun dismiss(context: Context, update: Update) {
         context.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putString("dismissed", "v${update.version}").apply()
+        turns++
     }
 }
 

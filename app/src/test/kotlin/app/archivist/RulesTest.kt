@@ -306,4 +306,23 @@ class RulesTest {
         assertFalse(Rules.alreadySmall("Slow motion, left as it is"))
         assertFalse(Rules.alreadySmall(null))
     }
+
+    @Test
+    fun history_is_newest_compressed_first_and_unknown_dates_come_last() {
+        val items = listOf(Past(1, 500, 5, "b"), Past(2, 0, 0, "c"), Past(3, 900, 0, "a"), Past(4, 700, 9, "D"))
+        fun order(by: HistorySort) = sortHistory(items, by) { it }.map { it.id }
+        assertEquals(listOf(3L, 4L, 1L, 2L), order(HistorySort.NEWEST))
+        assertEquals(listOf(1L, 4L, 3L, 2L), order(HistorySort.OLDEST))
+        assertEquals(listOf(4L, 1L, 3L, 2L), order(HistorySort.SAVED))
+        assertEquals(listOf(3L, 1L, 2L, 4L), order(HistorySort.NAME))
+    }
+
+    @Test
+    fun the_first_frame_out_is_not_taken_for_the_time_of_every_frame() {
+        // Slow effort: 34 frames looked ahead at, the first one out after 28 seconds.
+        assertEquals(27_200L, Rules.flushMs(28_000, 0, 35, 34))
+        // Ten more out, one each 0.8 s: the 34 still inside take that long each.
+        assertEquals(27_200L, Rules.flushMs(36_000, 8_000, 45, 34))
+        assertEquals(0L, Rules.flushMs(500, 0, 5, 0))
+    }
 }

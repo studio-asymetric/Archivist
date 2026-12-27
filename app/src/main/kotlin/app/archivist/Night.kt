@@ -57,7 +57,7 @@ object Night {
         return Log(
             planned = prefs.getInt("planned", 0), done = prefs.getInt("done", 0), saved = prefs.getLong("saved", 0),
             skipped = prefs.getInt("skipped", 0), workedMs = prefs.getLong("worked", 0) + NightWorker.turnMs(),
-            charged = prefs.getBoolean("charged", false) || context.getSystemService(BatteryManager::class.java).isCharging,
+            charged = prefs.getBoolean("charged", false) || Scheduler.plugged(context),
             full = store.get(Status.REVIEW).sumOf { it.outputSize } >= Rules.UNCHECKED_LIMIT,
             paused = Scheduler.paused(context), declined = prefs.getBoolean("declined", false),
             percent = parts?.let { it.files.size * 100 / it.total } ?: 0,

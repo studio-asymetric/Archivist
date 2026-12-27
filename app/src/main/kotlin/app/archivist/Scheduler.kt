@@ -1,5 +1,6 @@
 package app.archivist
 
+import android.content.IntentFilter
 import java.util.concurrent.TimeUnit
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -65,11 +66,7 @@ object Scheduler {
     fun morningReview(context: Context) {
         val settings = Settings(context)
         val time = LocalDateTime.now().toLocalTime()
-        val night = if (settings.plugInTime < settings.wakeTime) {
-            time >= settings.plugInTime.minusMinutes(30) && time < settings.wakeTime
-        } else {
-            time >= settings.plugInTime.minusMinutes(30) || time < settings.wakeTime
-        }
+        val night = Rules.minutesUntilNight(time, settings.plugInTime, settings.wakeTime) == 0L
         if (night) alarm(context, MORNING, Rules.next(settings.wakeTime, LocalDateTime.now()))
         else morning(context)
     }
@@ -91,11 +88,13 @@ object Scheduler {
     }
 
     /** Android starts the work once the phone is charging and left alone. */
-    fun startNight(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+    fun startNight(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, cableOnly: Boolean = false) {
         NightReady.planned(context)
         Night.wanted(context)
+        // [cableOnly]: Android has said "not charging" about a phone on its cable, as it can once the
+        // battery is full. The work then watches the cable itself.
         val constraints = Constraints.Builder()
-            .setRequiresCharging(true)
+            .setRequiresCharging(!cableOnly)
             .setRequiresDeviceIdle(true)
             .setRequiresStorageNotLow(true)
             .build()
@@ -104,12 +103,17 @@ object Scheduler {
         val wait = Rules.minutesUntilNight(java.time.LocalTime.now(), settings.plugInTime, settings.wakeTime)
         WorkManager.getInstance(context).enqueueUniqueWork(
             NIGHT_WORK, policy,
-            OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).setInitialDelay(wait, TimeUnit.MINUTES).build(),
+            OneTimeWorkRequestBuilder<NightWorker>().setConstraints(constraints).setInitialDelay(wait, TimeUnit.MINUTES)
+                .setInputData(workDataOf(NightWorker.CABLE to cableOnly)).build(),
         )
         // The night always gets an answer in the morning, above all when nothing ran.
         val now = LocalDateTime.now()
         alarm(context, MORNING, Rules.next(settings.wakeTime, if (wait == 0L) now else Rules.next(settings.plugInTime, now)))
     }
+
+    /** On its cable or stand, whether or not the battery is taking anything in. */
+    fun plugged(context: Context) = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0).let { it != null && it != 0 }
 
     /** Looks again in a while whether the night is still moving. */
     fun checkLater(context: Context) = alarm(context, CHECK, LocalDateTime.now().plusMinutes(45))
@@ -121,7 +125,7 @@ object Scheduler {
     fun check(context: Context) {
         val waiting = WorkManager.getInstance(context).getWorkInfosForUniqueWork(NIGHT_WORK).get().any { !it.state.isFinished }
         // Plugging in again wakes the work by itself.
-        if (!waiting || !context.getSystemService(BatteryManager::class.java).isCharging) return
+        if (!waiting || !plugged(context)) return
         if (!NightWorker.working) startNight(context, ExistingWorkPolicy.REPLACE)
         checkLater(context)
     }

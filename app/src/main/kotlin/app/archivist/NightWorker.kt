@@ -71,6 +71,15 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val context = applicationContext
         val store = Store.get(context)
         val urgentOnly = inputData.getBoolean(URGENT, false)
+        val cableOnly = inputData.getBoolean(CABLE, false)
+        if (cableOnly && !Scheduler.plugged(context)) {
+            // The cable is gone: back to waiting for Android to say the phone is charging.
+            Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+            return Result.success()
+        }
+        var unplugged = false
+        /** Time spent waiting for "compress now", which is not work on the night's videos. */
+        var waitedMs = 0L
         Report.add(context, "Round started (${if (urgentOnly) "compress now" else "night"}), ${store.get(Status.ENCODING, Status.PLANNED).size} waiting")
         Report.phone(context)
         if (!urgentOnly) {
@@ -113,6 +122,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         if (!urgentOnly && queue.any { it.urgent }) {
                             Scheduler.ensureNow(context)
                             delay(10_000)
+                            waitedMs += 10_000
                             continue
                         }
                         // Copies nobody has looked at must not fill the phone.
@@ -145,6 +155,10 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     var on = 0
                     while (!urgentOnly) {
                         delay(5_000)
+                        if (cableOnly && !Scheduler.plugged(context)) {
+                            unplugged = true
+                            work.cancel()
+                        }
                         // A notification lights the screen for a moment, which does not count.
                         on = if (power.isInteractive) on + 1 else 0
                         if (on >= 4) {
@@ -160,6 +174,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         } finally {
             val why = when {
                 pickedUp -> "the phone was picked up"
+                unplugged -> "the cable was pulled"
                 turnOver -> "a short turn, the next one follows"
                 isStopped && Build.VERSION.SDK_INT >= 31 -> "Android stopped it, reason $stopReason"
                 isStopped -> "Android stopped it"
@@ -170,7 +185,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             Report.round(context, false)
             if (!urgentOnly) {
                 working = false
-                Night.worked(context, SystemClock.elapsedRealtime() - turnBegan)
+                Night.worked(context, (SystemClock.elapsedRealtime() - turnBegan - waitedMs).coerceAtLeast(0))
             }
             if (Build.VERSION.SDK_INT >= 35 && isStopped && stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT) {
                 val again = System.currentTimeMillis() + 18 * 3_600_000L
@@ -179,10 +194,16 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             }
             // "Compress now" reports each video by itself, right away.
             if (!urgentOnly && store.get(Status.REVIEW).isNotEmpty()) Scheduler.morningReview(context)
+            // Android ends the work as "not charging" although the cable is in. Asked again the same
+            // way it ends at once, over and over, and the night stands still.
+            if (!urgentOnly && isStopped && Build.VERSION.SDK_INT >= 31 && stopReason == WorkInfo.STOP_REASON_CONSTRAINT_CHARGING &&
+                Scheduler.plugged(context) && Night.isNow(context) && !Scheduler.paused(context)
+            ) Scheduler.startNight(context, ExistingWorkPolicy.REPLACE, cableOnly = true)
         }
         // A new turn, for when the phone is left alone again. "Retry" would wait longer every time, up to hours.
         if (pickedUp && !Scheduler.paused(context) && Night.isNow(context) && store.get(Status.PLANNED).any { !it.urgent }) Notifications.night(context)
-        if (pickedUp || turnOver && !urgentOnly) Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        if (unplugged) Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        else if (pickedUp || turnOver && !urgentOnly) Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE, cableOnly)
         else if (turnOver) Scheduler.startNow(context)
         return Result.success()
     }
@@ -220,6 +241,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     companion object {
         const val URGENT = "urgent"
+        const val CABLE = "cable"
 
         /** Android cuts at 10 minutes, and the encoder can take a minute to let go. */
         private const val TURN_MS = 8 * 60_000L + 15_000
@@ -345,10 +367,11 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     }
                     reporter.cancel()
                     watcher.cancel()
-                    store.save(item.copy(status = Status.REVIEW, output = file.path, outputSize = file.length(), note = null))
+                    store.save(item.copy(status = Status.REVIEW, output = file.path, outputSize = file.length(), note = null, compressedAt = System.currentTimeMillis()))
                     Report.add(context, "Done: ${item.size / 1_000_000} MB became ${file.length() / 1_000_000} MB in ${(System.currentTimeMillis() - began) / 1000} s")
                     finished.value = Finished(item.id, System.currentTimeMillis())
-                    if (!item.urgent) {
+                    // "Compress now" ones finished during the night's hours are part of the night too.
+                    if (!item.urgent || Night.isNow(context)) {
                         Settings(context).addNightResult(item.size - file.length())
                         Night.done(context, item.size - file.length())
                     }
@@ -365,15 +388,15 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 kotlin.coroutines.coroutineContext.ensureActive()
             } catch (e: Skip) {
                 Report.add(context, "Skipped: ${e.message}")
-                if (!item.urgent) Night.skipped(context)
-                store.save(item.copy(status = Status.SKIPPED, note = e.message))
+                if (!item.urgent || Night.isNow(context)) Night.skipped(context)
+                store.save(item.copy(status = Status.SKIPPED, note = e.message, compressedAt = System.currentTimeMillis()))
                 report(context, item, "Not compressed. ${e.message}")
             } catch (e: Exception) {
                 Log.e("Archivist", "Could not compress ${item.name}", e)
                 Report.error(context, "Could not compress", e)
                 // A passing problem should not rule a video out for good.
                 val text = if (item.note == Encoder.TRY_AGAIN) "Could not be compressed on this phone" else Encoder.TRY_AGAIN
-                store.save(item.copy(status = Status.SKIPPED, note = text))
+                store.save(item.copy(status = Status.SKIPPED, note = text, compressedAt = System.currentTimeMillis()))
                 report(context, item, text)
             } finally {
                 work?.let { spec -> learn(context, item, spec, (running.value?.done ?: 0f) - from.coerceAtLeast(0f), System.currentTimeMillis() - fromAt) }

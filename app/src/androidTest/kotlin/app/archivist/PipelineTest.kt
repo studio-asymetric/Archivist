@@ -509,6 +509,20 @@ class PipelineTest {
         }
     }
 
+    /** A phone's video can be a sliver longer than its pictures, which once threw away the whole night's work on it. */
+    @Test fun a_last_section_with_no_picture_in_it_is_left_out() = runBlocking {
+        val item = software()
+        val before = Encoder.sectionUs
+        try {
+            // The last section begins a millisecond before the end, after the last frame.
+            Encoder.sectionUs = Media.probe(context, video).durationMs * 1000 - 1000
+            compressed(item)
+        } finally {
+            Encoder.sectionUs = before
+        }
+        Unit
+    }
+
     /** Android may stop the work every 10 minutes. However slow the phone, what was made must count. */
     @Test fun a_section_is_made_in_pieces_that_survive_a_stop() = runBlocking {
         val probe = Media.probe(context, video)

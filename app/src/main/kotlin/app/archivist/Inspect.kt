@@ -277,6 +277,7 @@ private fun PartsPlayer(item: Item, parts: Parts, jump: Long?) {
         FullPage(back) {
             Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Title(item.name, back)
+                VideoFacts(item.uri, parts.files, minOf(parts.files.size * parts.lengthMs, item.durationMs), item.size, null, original, item.durationMs)
                 picture(Modifier.weight(1f).fillMaxWidth()) { play(!playing) }
                 Timeline(
                     item.uri, minOf(parts.files.size * parts.lengthMs, item.durationMs), playing,

@@ -31,6 +31,10 @@ class Settings(context: Context) {
         get() = prefs.getFloat("quality", crfFor(effort))
         set(v) = prefs.edit().putFloat("quality", v).apply()
 
+    var historySort: HistorySort
+        get() = HistorySort.entries.firstOrNull { it.name == prefs.getString("historySort", null) } ?: HistorySort.NEWEST
+        set(v) = prefs.edit().putString("historySort", v.name).apply()
+
     var shortSide: Int
         get() = prefs.getInt("shortSide", 0)
         set(v) = prefs.edit().putInt("shortSide", v).apply()

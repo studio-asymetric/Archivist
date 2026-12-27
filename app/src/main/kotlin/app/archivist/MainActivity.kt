@@ -1,5 +1,7 @@
 package app.archivist
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import android.text.format.DateUtils
 import android.provider.MediaStore
 import android.os.Build
 import androidx.compose.foundation.shape.CircleShape
@@ -471,7 +473,12 @@ private fun <T : Any> Appearing(value: T?, content: @Composable (T) -> Unit) {
 @Composable
 private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val all = items(Status.DONE, Status.RESTORING, Status.RESTORED, Status.REJECTED, Status.SKIPPED).reversed()
+    var sort by remember { mutableStateOf(Settings(context).historySort) }
+    val found = items(Status.DONE, Status.RESTORING, Status.RESTORED, Status.REJECTED, Status.SKIPPED)
+    val all = remember(found, sort) {
+        sortHistory(found, sort) { Past(it.id, it.compressedAt, if (it.status == Status.DONE) it.size - it.outputSize else 0, it.name) }
+    }
+    val list = rememberLazyListState()
     val write = rememberWriteRequest()
     LaunchedEffect(all.size) { Notifications.seenHistory(context) }
     val scope = rememberCoroutineScope()
@@ -498,9 +505,15 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
             else Toast.makeText(context, "This video is no longer on the phone", Toast.LENGTH_SHORT).show()
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = LocalTopSpace.current, bottom = LocalDockSpace.current)) {
             item {
                 title()
+                if (all.size > 1) Chips(HistorySort.entries.map { it to it.label }, sort, Modifier.fillMaxWidth()) {
+                    sort = it
+                    Settings(context).historySort = it
+                    // Start from the top of the new order, not wherever the first row went.
+                    scope.launch { list.scrollToItem(0) }
+                }
                 if (all.isEmpty()) {
                     val go = LocalGo.current
                     Text("Nothing here yet.")
@@ -520,6 +533,10 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(item.name)
                         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (item.compressedAt > 0) Text(
+                            DateUtils.formatDateTime(context, item.compressedAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                         if ((item.status == Status.DONE || item.status == Status.RESTORING) && item.backup != null) {
                             val unfinished = item.status == Status.RESTORING

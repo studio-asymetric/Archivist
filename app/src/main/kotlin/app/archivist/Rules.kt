@@ -255,6 +255,17 @@ object Rules {
     }
 
     /**
+     * How long the encoder will need for the [held] frames it is still looking ahead at. Until
+     * enough frames have come out to time them, the average over all frames [fed] stands in: the
+     * first one out has all the looking ahead behind it, and taking that for the time of one frame
+     * ended every piece after half a second.
+     */
+    fun flushMs(sinceStart: Long, sinceFirstOut: Long, fed: Int, held: Int): Long {
+        val after = fed - held - 1
+        return if (after >= 8) sinceFirstOut * held / after else sinceStart * held / fed.coerceAtLeast(1)
+    }
+
+    /**
      * Shorter sections where encoding is slow, so that each takes about four minutes at most:
      * Android may give only ten minutes at a time, and an unfinished section is lost.
      */
@@ -293,5 +304,21 @@ class Stall(private val limit: Long = 120_000) {
 
     companion object {
         const val ADVICE = "It is noted in the log. Pause and resume to try again."
+    }
+}
+
+enum class HistorySort(val label: String) { NEWEST("Newest"), OLDEST("Oldest"), SAVED("Most saved"), NAME("Name") }
+
+/** What the History list can be ordered by, for one video. [saved] is 0 unless it was replaced. */
+data class Past(val id: Long, val at: Long, val saved: Long, val name: String)
+
+/** The order of the History list. Videos with no known date come last, the latest added first. */
+fun <T> sortHistory(items: List<T>, by: HistorySort, past: (T) -> Past): List<T> {
+    val newest = compareByDescending<T> { past(it).at }.thenByDescending { past(it).id }
+    return when (by) {
+        HistorySort.NEWEST -> items.sortedWith(newest)
+        HistorySort.OLDEST -> items.sortedWith(compareBy<T> { past(it).at == 0L }.thenBy { past(it).at }.thenBy { past(it).id })
+        HistorySort.SAVED -> items.sortedWith(compareByDescending<T> { past(it).saved }.then(newest))
+        HistorySort.NAME -> items.sortedBy { past(it).name.lowercase() }
     }
 }

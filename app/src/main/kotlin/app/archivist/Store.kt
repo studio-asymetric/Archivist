@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 
 enum class Status { PLANNED, ENCODING, REVIEW, REJECTED, PAUSED, SKIPPED, REPLACING, DONE, RESTORED, RESTORING }
@@ -36,10 +37,12 @@ data class Item(
     val position: Long = 0,
     /** Predicted size in bytes, as "low-high". */
     val predicted: String? = null,
+    /** When the app last finished trying to compress it. 0 if never, or before this was recorded. */
+    val compressedAt: Long = 0,
 )
 
 /** One row per video the app has ever picked up. It is also the journal for safe replacement. */
-class Store private constructor(private val app: Context) : SQLiteOpenHelper(app, "archivist.db", null, 2) {
+class Store private constructor(private val app: Context) : SQLiteOpenHelper(app, "archivist.db", null, 3) {
     /** Bumped on every change so screens can reload. */
     val changes = MutableStateFlow(0)
 
@@ -50,13 +53,25 @@ class Store private constructor(private val app: Context) : SQLiteOpenHelper(app
             fps REAL, status TEXT, output TEXT, output_size INTEGER, note TEXT, backup TEXT,
             original_hash TEXT, new_hash TEXT, replaced_at INTEGER)""",
         )
-        onUpgrade(db, 1, 2)
+        onUpgrade(db, 1, 3)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             for (column in listOf("spec TEXT", "urgent INTEGER DEFAULT 0", "position INTEGER DEFAULT 0", "predicted TEXT")) {
                 db.execSQL("ALTER TABLE items ADD COLUMN $column")
+            }
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE items ADD COLUMN compressed_at INTEGER DEFAULT 0")
+            // The closest thing known about earlier ones: when they were replaced, or when the
+            // smaller copy that still waits was written.
+            db.execSQL("UPDATE items SET compressed_at = replaced_at WHERE replaced_at > 0")
+            db.query("items", arrayOf("id", "output"), "output IS NOT NULL AND compressed_at = 0", null, null, null, null).use {
+                while (it.moveToNext()) {
+                    val written = File(it.getString(1)).lastModified()
+                    if (written > 0) db.execSQL("UPDATE items SET compressed_at = $written WHERE id = ${it.getLong(0)}")
+                }
             }
         }
     }
@@ -99,6 +114,7 @@ class Store private constructor(private val app: Context) : SQLiteOpenHelper(app
         put("note", i.note); put("backup", i.backup?.toString()); put("original_hash", i.originalHash)
         put("new_hash", i.newHash); put("replaced_at", i.replacedAt); put("spec", i.spec)
         put("urgent", if (i.urgent) 1 else 0); put("position", i.position); put("predicted", i.predicted)
+        put("compressed_at", i.compressedAt)
     }
 
     private fun read(c: Cursor): Item {
@@ -111,7 +127,7 @@ class Store private constructor(private val app: Context) : SQLiteOpenHelper(app
             status = Status.valueOf(s("status")), output = s("output"), outputSize = l("output_size"),
             note = s("note"), backup = s("backup")?.let(Uri::parse), originalHash = s("original_hash"),
             newHash = s("new_hash"), replacedAt = l("replaced_at"), spec = s("spec"), urgent = l("urgent") == 1L,
-            position = l("position"), predicted = s("predicted"),
+            position = l("position"), predicted = s("predicted"), compressedAt = l("compressed_at"),
         )
     }
 

@@ -73,7 +73,7 @@ object Report {
         val heat = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10
         add(
             context,
-            "Phone: battery $level %, $heat °C, ${if (context.getSystemService(android.os.BatteryManager::class.java).isCharging) "charging" else "not charging"}, " +
+            "Phone: battery $level %, $heat °C, ${if (context.getSystemService(android.os.BatteryManager::class.java).isCharging) "charging" else "not charging"}${if (Scheduler.plugged(context)) ", on a cable" else ""}, " +
                 "screen ${if (power.isInteractive) "on" else "off"}, heat level ${power.currentThermalStatus}, " +
                 "battery limits ${if (power.isIgnoringBatteryOptimizations(context.packageName)) "off" else "on"}, " +
                 "battery saver ${if (power.isPowerSaveMode) "on" else "off"}, standby group ${usage.appStandbyBucket}, " +

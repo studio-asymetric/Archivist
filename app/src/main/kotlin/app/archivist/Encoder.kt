@@ -182,7 +182,12 @@ object Encoder {
                         coolDown(context)
                     }
                 }
-                if (frames == 0 && !temporary.exists()) throw Skip("Part of the video could not be read")
+                if (frames == 0 && !temporary.exists()) {
+                    // The length can reach a sliver past the last picture, which leaves the last
+                    // section with nothing in it. The finished video's length is still checked.
+                    if (i > 0 && i == count - 1 && wholeUs - start < 1_000_000) continue
+                    throw Skip("Part of the video could not be read")
+                }
                 if (frames > 0) measured(context, spec, width, height, frames, SystemClock.elapsedRealtime() - began - (heldMs - heldBefore))
             } else {
                 val until = minOf(end, wholeUs)
@@ -203,7 +208,7 @@ object Encoder {
         }
         progress(1f)
         try {
-            Joiner.join(context, source, sections, partial, ordinary = before.tenBit && spec.sdr)
+            Joiner.join(context, source, sections.filter { it.exists() }, partial, ordinary = before.tenBit && spec.sdr)
             moved()
             check(context, partial, before, spec, item)
             moved()
@@ -253,6 +258,7 @@ object Encoder {
             val began = SystemClock.elapsedRealtime()
             var stopped = -1L
             var fed = 0
+            var firstOut = 0L
             val short = turnEnds != Long.MAX_VALUE
             var saving = false
             busy = true
@@ -260,7 +266,8 @@ object Encoder {
                 fed++
                 val now = SystemClock.elapsedRealtime()
                 // The encoder looks dozens of frames ahead. With a slow effort those alone take minutes.
-                val left = if (fed > held) (now - began) / (fed - held) * held else 0
+                if (fed > held && firstOut == 0L) firstOut = now
+                val left = Rules.flushMs(now - began, if (firstOut == 0L) 0 else now - firstOut, fed, held)
                 saving = hold
                 val stop = saving || now - began + left >= pieceMs || now + left >= turnEnds - 60_000 || short && fed >= most
                 if (stop) stopped = time

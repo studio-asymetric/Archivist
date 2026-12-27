@@ -254,7 +254,7 @@ private fun Compare(item: Item, close: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Title(if (original) "Original" else "Compressed", close)
-        Text(size(if (original) item.size else item.outputSize), style = MaterialTheme.typography.titleMedium)
+        VideoFacts(item.uri, listOfNotNull(item.output?.let(::File)), item.durationMs, item.size, item.outputSize, original)
         Box(
             Modifier.weight(1f).fillMaxWidth().clipToBounds(),
         ) {

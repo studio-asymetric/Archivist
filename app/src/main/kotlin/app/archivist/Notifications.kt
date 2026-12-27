@@ -112,22 +112,23 @@ object Notifications {
         )
     }
 
-    /** [now] when videos the user wanted right away are among them, which can be left to the night. */
-    fun paused(context: Context, count: Int, now: Boolean) {
-        val builder = builder(context, "work")
-                .setContentTitle("Paused")
-                .setContentText("${plural(count)} waiting. Finished parts are kept.")
-                .addAction(action(context, "Resume", Scheduler.broadcast(context, Scheduler.RESUME)))
-                .setContentIntent(open(context, "queue"))
-        if (now) builder.addAction(action(context, "Move to tonight", Scheduler.broadcast(context, Scheduler.FINISH)))
-        manager(context).notify(PAUSED, builder.build())
-    }
+    /** Stays until the queue is resumed, so the way back is always there. */
+    fun paused(context: Context, count: Int) = manager(context).notify(
+        PAUSED,
+        builder(context, "work")
+            .setContentTitle("You paused the queue")
+            .setContentText("${plural(count)} waiting until you resume. Finished parts are kept.")
+            .addAction(action(context, "Resume", Scheduler.broadcast(context, Scheduler.RESUME)))
+            .setContentIntent(open(context, "queue"))
+            .setOngoing(true)
+            .build(),
+    )
 
     fun resumeTonight(context: Context, count: Int) = manager(context).notify(
         PAUSED,
         builder(context, "ask")
             .setContentTitle("Resume tonight?")
-            .setContentText("${plural(count)} paused. Finished parts are kept.")
+            .setContentText("You paused the queue. ${plural(count)} waiting, finished parts are kept.")
             .addAction(action(context, "Resume tonight", Scheduler.broadcast(context, Scheduler.RESUME_TONIGHT)))
             .setContentIntent(open(context, "queue"))
             .setAutoCancel(true)
@@ -265,7 +266,7 @@ object Notifications {
             if (status != Status.REVIEW && status != Status.SKIPPED) manager.cancel(it)
         }
         if (MORNING in shown && store.get(Status.REVIEW).isEmpty()) manager.cancel(MORNING)
-        if (PAUSED in shown && store.get(Status.PAUSED).isEmpty()) manager.cancel(PAUSED)
+        if (PAUSED in shown && !Settings(context).queuePaused) manager.cancel(PAUSED)
         if (EVENING in shown && store.get(Status.PLANNED).none { !it.urgent }) manager.cancel(EVENING)
     }
 

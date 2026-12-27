@@ -66,6 +66,8 @@ class PipelineTest {
     @After fun clean() {
         // Also what a run that was cut off left behind.
         Encoder.outputDir(context).deleteRecursively()
+        Settings(context).queuePaused = false
+        Settings(context).held = emptySet()
         store.get(*Status.entries.toTypedArray()).forEach { item ->
             item.backup?.let { Replacer.drop(context, it) }
             store.delete(item)
@@ -145,13 +147,41 @@ class PipelineTest {
         val item = store.get(Status.PLANNED).single()
         store.save(item.copy(urgent = true))
         Scheduler.pause(context)
-        assertEquals(Status.PAUSED, store.byId(item.id)!!.status)
+        // The queue is paused, the video itself is only waiting.
+        assertTrue(Scheduler.paused(context))
+        assertEquals(Status.PLANNED, store.byId(item.id)!!.status)
         assertFalse(Media.older(context, before = Long.MAX_VALUE))
         Scheduler.finishTonight(context)
         val moved = store.byId(item.id)!!
         assertFalse(moved.urgent)
         assertEquals(Status.PLANNED, moved.status)
         assertTrue(moved.spec != null)
+        assertTrue(Scheduler.paused(context))
+        Scheduler.resume(context)
+        assertFalse(Scheduler.paused(context))
+        Scheduler.stopNight(context)
+    }
+
+    @Test fun a_video_paused_by_itself_stays_paused_when_the_queue_resumes() {
+        Media.scan(context, since = 0)
+        val item = store.get(Status.PLANNED).single()
+        Scheduler.pauseOne(context, item.id)
+        Scheduler.pause(context)
+        Scheduler.resume(context)
+        assertEquals(Status.PAUSED, store.byId(item.id)!!.status)
+        Scheduler.resumeOne(context, item.id)
+        assertEquals(Status.PLANNED, store.byId(item.id)!!.status)
+        Scheduler.stopNight(context)
+    }
+
+    @Test fun a_pause_from_an_earlier_version_becomes_a_paused_queue() {
+        Media.scan(context, since = 0)
+        val item = store.get(Status.PLANNED).single()
+        store.save(item.copy(status = Status.PAUSED))
+        Settings(context).held = setOf(item.id.toString())
+        assertTrue(Scheduler.paused(context))
+        assertEquals(Status.PLANNED, store.byId(item.id)!!.status)
+        Scheduler.resume(context)
         Scheduler.stopNight(context)
     }
 

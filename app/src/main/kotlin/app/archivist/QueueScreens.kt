@@ -100,7 +100,7 @@ fun rememberBatteryCheck(): (() -> Unit) -> Unit {
  * middle of the top edge, and the percentage stands on the picture.
  */
 @Composable
-fun QueuePicture(item: Item, progress: Float?) {
+fun QueuePicture(item: Item, progress: Float?, held: Boolean = false) {
     val smooth by animateFloatAsState(progress ?: 0f, tween(900, easing = LinearEasing), label = "ring")
     val done = progress?.let { smooth }
     val track = MaterialTheme.colorScheme.outlineVariant
@@ -142,7 +142,7 @@ fun QueuePicture(item: Item, progress: Float?) {
             if (done != null) {
                 Working(Modifier.matchParentSize(), seed = (item.id % 997).toFloat())
                 Text(Rules.percent(done, item.durationMs), color = Color.White, style = MaterialTheme.typography.titleSmall.copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f)))
-            } else if (item.onTheWay() != null) {
+            } else if (item.onTheWay() != null && !held && item.status != Status.PAUSED) {
                 Working(Modifier.matchParentSize(), now = false, seed = (item.id % 997).toFloat())
             }
             if (item.status == Status.REVIEW) {
@@ -151,7 +151,7 @@ fun QueuePicture(item: Item, progress: Float?) {
                     Icon(painterResource(R.drawable.ic_compressed), "Compressed", Modifier.size(14.dp), tint = Color.White)
                 }
             }
-            if (item.status == Status.PAUSED) {
+            if (item.status == Status.PAUSED || held) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)), Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_pause), "Paused", Modifier.size(18.dp), tint = Color.White)
                 }

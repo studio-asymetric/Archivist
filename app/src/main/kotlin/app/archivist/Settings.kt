@@ -214,6 +214,12 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putBoolean("olderWhenQuiet", v).apply()
 
     /** What the notification's Pause stopped, by id. */
+    /** The person paused the whole queue. Only they end it. */
+    var queuePaused: Boolean
+        get() = prefs.getBoolean("queuePaused", false)
+        set(v) = prefs.edit().putBoolean("queuePaused", v).apply()
+
+    /** What an earlier version paused, one video at a time. Read once, then emptied. */
     var held: Set<String>
         get() = prefs.getStringSet("held", emptySet())!!.toSet()
         set(v) = prefs.edit().putStringSet("held", v).apply()

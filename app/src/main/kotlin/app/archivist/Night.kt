@@ -27,6 +27,15 @@ object Night {
 
     fun charged(context: Context) = prefs(context).edit().putBoolean("charged", true).apply()
 
+    fun declined(context: Context) = prefs(context).getBoolean("declined", false)
+
+    /** [Rules.waitingFor] with what the phone says now. [busy]: another night video is being worked on. */
+    fun why(context: Context, urgent: Boolean, busy: Boolean): String = Rules.waitingFor(
+        urgent, declined(context),
+        Store.get(context).get(Status.REVIEW).sumOf { it.outputSize } >= Rules.UNCHECKED_LIMIT,
+        isNow(context), context.getSystemService(BatteryManager::class.java).isCharging, busy,
+    )
+
     fun declined(context: Context, value: Boolean) = prefs(context).edit().putBoolean("declined", value).apply()
 
     fun worked(context: Context, ms: Long) =

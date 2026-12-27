@@ -84,6 +84,7 @@ fun Inspect(id: Long, close: () -> Unit) {
             // Nothing more will happen to it here.
             val over = video.status !in listOf(Status.PLANNED, Status.ENCODING, Status.PAUSED)
             val have = parts
+            val stopped = queuePaused()
             Text(video.name, style = MaterialTheme.typography.titleMedium)
 
             Panel {
@@ -93,10 +94,11 @@ fun Inspect(id: Long, close: () -> Unit) {
                         when {
                             finished -> "Finished"
                             over && video.status != Status.SKIPPED -> Rules.standing(video.status, false) ?: "Finished"
-                            video.status == Status.PAUSED -> "Paused"
+                            video.status == Status.PAUSED -> "Paused by you"
                             video.status == Status.SKIPPED -> video.note ?: "Not compressed"
                             active != null -> active.headline(Encoder.hot, now)
-                            else -> "Waiting for its turn"
+                            stopped -> "Queue paused by you"
+                            else -> now.let { Night.why(context, video.urgent, running != null) }
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
@@ -136,19 +138,15 @@ fun Inspect(id: Long, close: () -> Unit) {
                 }
                 val waiting = video.status == Status.PLANNED || video.status == Status.ENCODING
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (waiting) Button(onClick = { Scheduler.pause(context) }) { Text("Pause") }
-                    if (video.status == Status.PAUSED) Button(onClick = {
-                        if (Scheduler.paused(context)) Scheduler.resume(context) else {
-                            store.save(video.copy(status = Status.PLANNED))
-                            if (video.urgent) Scheduler.startNow(context) else Scheduler.startNight(context)
-                        }
-                    }) { Text("Resume") }
+                    if (video.status == Status.PAUSED) Button(onClick = { Scheduler.resumeOne(context, id) }) { Text("Resume") }
+                    else if (stopped) Button(onClick = { Scheduler.resume(context) }) { Text("Resume the queue") }
+                    else Button(onClick = { Scheduler.pauseOne(context, id) }) { Text("Pause") }
                     if (video.urgent && (waiting || video.status == Status.PAUSED)) {
                         OutlinedButton(onClick = { Scheduler.finishTonight(context, id) }) { Text("Move to tonight") }
                     }
                     TextButton(onClick = { confirm = true }) { Text("Remove") }
                 }
-                if (waiting) Text("Pause stops all compressing. Finished parts are kept.", style = MaterialTheme.typography.bodySmall)
+                if (waiting && !stopped) Text("Pauses this video only. Finished parts are kept.", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(24.dp))
         }

@@ -141,6 +141,20 @@ object Rules {
     /** What can be done with a video, by where it stands. Every screen that offers it asks here. */
     fun canCompress(status: Status?) = status !in setOf(Status.ENCODING, Status.REVIEW, Status.REPLACING, Status.DONE, Status.RESTORING)
 
+    /**
+     * Why a queued video that nobody paused is not being worked on. Everything here ends by itself,
+     * except [declined] ("Not tonight") and [full], which say what the person can do.
+     */
+    fun waitingFor(urgent: Boolean, declined: Boolean, full: Boolean, night: Boolean, charging: Boolean, busy: Boolean): String = when {
+        urgent -> "Waiting for its turn"
+        full -> "Waiting for you to check finished videos"
+        declined -> "Not set to run tonight"
+        !night -> "Waiting until tonight"
+        !charging -> "Waiting for the charger"
+        busy -> "Waiting for its turn"
+        else -> "Waiting until the phone is left alone"
+    }
+
     /** Waiting for its turn, so it can be taken out again. */
     fun canTakeOut(status: Status?) = status == Status.PLANNED || status == Status.PAUSED
 

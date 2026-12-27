@@ -287,6 +287,19 @@ class RulesTest {
     }
 
     @Test
+    fun a_waiting_video_says_what_it_waits_for() {
+        fun why(urgent: Boolean = false, declined: Boolean = false, full: Boolean = false, night: Boolean = true, charging: Boolean = true, busy: Boolean = false) =
+            Rules.waitingFor(urgent, declined, full, night, charging, busy)
+        assertEquals("Waiting until tonight", why(night = false, charging = false))
+        assertEquals("Waiting for the charger", why(charging = false))
+        assertEquals("Waiting until the phone is left alone", why())
+        assertEquals("Waiting for its turn", why(urgent = true, night = false))
+        assertEquals("Waiting for its turn", why(busy = true))
+        assertEquals("Not set to run tonight", why(declined = true))
+        assertEquals("Waiting for you to check finished videos", why(full = true, night = false))
+    }
+
+    @Test
     fun only_a_video_that_would_hardly_shrink_counts_as_small() {
         assertTrue(Rules.alreadySmall("Would save only about 8 %"))
         assertTrue(Rules.alreadySmall("Result was not at least 20 % smaller: 1 MB would only become 1 MB"))

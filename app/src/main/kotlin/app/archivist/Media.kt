@@ -237,7 +237,7 @@ object Media {
             )
             if (old == null) store.addIfNew(item) else store.save(item)
         }
-        if (urgent) Scheduler.startNow(context) else Scheduler.startNight(context)
+        if (urgent) Scheduler.compressNow(context) else Scheduler.startNight(context)
     }
 
     fun probe(context: Context, uri: Uri): Probe {

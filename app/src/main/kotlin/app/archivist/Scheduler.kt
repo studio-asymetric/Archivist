@@ -87,7 +87,7 @@ object Scheduler {
     /** The night's hours have begun: say what it takes for the work to start. */
     fun night(context: Context) {
         val waiting = Store.get(context).get(Status.PLANNED).any { !it.urgent }
-        if (waiting && !NightWorker.working && Night.isNow(context)) Notifications.night(context)
+        if (waiting && !paused(context) && !NightWorker.working && Night.isNow(context)) Notifications.night(context)
     }
 
     /** Android starts the work once the phone is charging and left alone. */
@@ -126,34 +126,66 @@ object Scheduler {
         checkLater(context)
     }
 
-    /** Pauses all compressing. Finished parts are kept, and [resume] carries on from them. */
+    /**
+     * Pauses the whole queue: nothing starts until the person says so. The videos stay as they are,
+     * waiting, and finished parts are kept. Pausing one video is [pauseOne].
+     */
     fun pause(context: Context) {
         val store = Store.get(context)
-        val waiting = store.get(Status.PLANNED, Status.ENCODING)
-        Settings(context).held = waiting.map { it.id.toString() }.toSet()
-        waiting.forEach { store.save(it.copy(status = Status.PAUSED)) }
+        Settings(context).queuePaused = true
+        store.get(Status.ENCODING).forEach { store.save(it.copy(status = Status.PLANNED)) }
         stopNight(context)
         WorkManager.getInstance(context).cancelUniqueWork(NOW_WORK)
         Notifications.cancelProgress(context)
-        if (waiting.isNotEmpty()) Notifications.paused(context, waiting.size, waiting.any { it.urgent })
+        val waiting = store.get(Status.PLANNED)
+        if (waiting.isNotEmpty()) Notifications.paused(context, waiting.size)
+        store.changes.value++
     }
 
-    /** True while something [pause] stopped is still waiting. */
+    /** True while the person has the whole queue paused. */
     fun paused(context: Context): Boolean {
-        val store = Store.get(context)
-        return Settings(context).held.any { store.byId(it.toLong())?.status == Status.PAUSED }
+        val settings = Settings(context)
+        // An earlier version marked every video instead: that was a pause of the queue.
+        val old = settings.held
+        if (old.isNotEmpty()) {
+            val store = Store.get(context)
+            val marked = old.mapNotNull { store.byId(it.toLong()) }.filter { it.status == Status.PAUSED }
+            settings.held = emptySet()
+            if (marked.isNotEmpty()) settings.queuePaused = true
+            marked.forEach { store.save(it.copy(status = Status.PLANNED)) }
+        }
+        return settings.queuePaused
     }
 
-    fun resume(context: Context, only: Long? = null) {
+    /** Ends a pause of the whole queue. Videos paused one by one stay paused. */
+    fun resume(context: Context) {
+        if (!paused(context)) return
         val store = Store.get(context)
-        val settings = Settings(context)
-        val ids = if (only == null) settings.held else setOf(only.toString())
-        val held = ids.mapNotNull { store.byId(it.toLong()) }.filter { it.status == Status.PAUSED || it.id == only }
-        held.filter { it.status == Status.PAUSED }.forEach { store.save(it.copy(status = Status.PLANNED)) }
-        settings.held = if (only == null) emptySet() else settings.held - ids
-        if (only == null || !paused(context)) Notifications.cancelPaused(context)
-        if (held.any { it.urgent }) startNow(context)
-        if (held.any { !it.urgent }) startNight(context)
+        Settings(context).queuePaused = false
+        Notifications.cancelPaused(context)
+        val waiting = store.get(Status.PLANNED)
+        if (waiting.any { it.urgent }) startNow(context)
+        if (waiting.any { !it.urgent }) startNight(context)
+        store.changes.value++
+    }
+
+    /** "Compress now" from a button: asking for it also ends a paused queue. */
+    fun compressNow(context: Context) {
+        resume(context)
+        startNow(context)
+    }
+
+    fun pauseOne(context: Context, id: Long) {
+        val store = Store.get(context)
+        store.byId(id)?.takeIf { it.status == Status.PLANNED || it.status == Status.ENCODING }
+            ?.let { store.save(it.copy(status = Status.PAUSED)) }
+    }
+
+    fun resumeOne(context: Context, id: Long) {
+        val store = Store.get(context)
+        val item = store.byId(id)?.takeIf { it.status == Status.PAUSED } ?: return
+        store.save(item.copy(status = Status.PLANNED))
+        if (item.urgent) startNow(context) else startNight(context)
     }
 
     /** Moves "compress now" videos into the night, with the same settings, so finished parts count. */
@@ -161,9 +193,11 @@ object Scheduler {
         val store = Store.get(context)
         val moved = store.get(Status.PLANNED, Status.ENCODING, Status.PAUSED).filter { it.urgent && (only == null || it.id == only) }
         WorkManager.getInstance(context).cancelUniqueWork(NOW_WORK)
-        moved.forEach { store.save(it.copy(urgent = false, status = Status.PLANNED, spec = NightWorker.specFor(context, it).encode())) }
-        Settings(context).held = Settings(context).held - moved.map { it.id.toString() }.toSet()
-        if (!paused(context)) Notifications.cancelPaused(context)
+        moved.forEach {
+            // Moving them all leaves the ones paused one by one as they are.
+            val status = if (only == null && it.status == Status.PAUSED) Status.PAUSED else Status.PLANNED
+            store.save(it.copy(urgent = false, status = status, spec = NightWorker.specFor(context, it).encode()))
+        }
         Notifications.cancelProgress(context)
         // The others still wanted now carry on.
         if (store.get(Status.PLANNED, Status.ENCODING).any { it.urgent }) startNow(context)
@@ -192,7 +226,9 @@ object Scheduler {
         var planned = store.get(Status.PLANNED, Status.ENCODING).filter { !it.urgent }
         // Nothing new today: start on the older ones, so there is a night's work to announce.
         if (planned.isEmpty() && Media.older(context)) planned = store.get(Status.PLANNED).filter { !it.urgent }
-        if (planned.isNotEmpty()) {
+        // A paused queue plans nothing: the evening only asks whether to resume.
+        if (paused(context)) Night.begin(context, planned.size)
+        else if (planned.isNotEmpty()) {
             Notifications.evening(context, NightPlan.of(context).tonight.ifEmpty { planned })
             Night.begin(context, planned.size)
             if (Settings(context).compressIfIgnored) startNight(context) else {
@@ -205,7 +241,7 @@ object Scheduler {
         }
         remind(context)
         // Pause holds until the user says otherwise; the evening is when to ask.
-        if (paused(context)) Notifications.resumeTonight(context, store.get(Status.PAUSED).size)
+        if (paused(context) && planned.isNotEmpty()) Notifications.resumeTonight(context, planned.size)
         scheduleEvening(context)
     }
 
@@ -235,7 +271,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     Scheduler.MORNING -> Scheduler.morning(app)
                     Scheduler.NIGHT -> Scheduler.night(app)
                     Scheduler.CHECK -> Scheduler.check(app)
-                    Scheduler.APPROVE -> { Scheduler.startNight(app); Notifications.cancelEvening(app) }
+                    Scheduler.APPROVE -> { Scheduler.resume(app); Scheduler.startNight(app); Notifications.cancelEvening(app) }
                     Scheduler.DECLINE -> { Night.declined(app, true); Scheduler.stopNight(app); Notifications.cancelEvening(app) }
                     Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                         // After an update its own announcement has done its job.
@@ -244,6 +280,7 @@ class AlarmReceiver : BroadcastReceiver() {
                             Installer.clean(app)
                         }
                         if (Settings(app).setupDone) {
+                            Scheduler.paused(app)
                             // What an update or a restart cut off carries on without waiting to be asked.
                             val waiting = Store.get(app).get(Status.PLANNED, Status.ENCODING)
                             if (waiting.any { it.urgent }) Scheduler.ensureNow(app)

@@ -232,8 +232,9 @@ private fun Home(go: (String) -> Unit) {
         val plan by produceState<NightPlan?>(null, queue.map { listOf(it.id, it.status, it.urgent, it.spec) }, review.size, older) {
             value = withContext(Dispatchers.IO) { NightPlan.of(context) }
         }
+        val stopped = queuePaused()
         val tonight = plan?.tonight?.size ?: queue.count { !it.urgent && it.status != Status.PAUSED }
-        Link(R.drawable.ic_queue, "Queue", if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
+        Link(R.drawable.ic_queue, "Queue", if (stopped) "Paused by you" else if (tonight == 0) "Nothing planned for tonight" else "$tonight tonight, from ${Settings(context).plugInTime}") { go("queue") }
         Appearing(older.takeIf { it > 0 }) { Link(R.drawable.ic_older, "Older videos", "$it could be compressed") { go("older") } }
 
         val kept = done.filter { it.backup != null }
@@ -397,6 +398,7 @@ private fun Status() {
     // A video that has just finished stays for a moment, with what it saved.
     val justDone = last?.takeIf { it.fresh(now) }?.let { store.byId(it.id) }?.takeIf { it.status == Status.REVIEW }
     val paused = items(Status.PAUSED)
+    val stopped = queuePaused()
     var inspecting by rememberSaveable { mutableStateOf<Long?>(null) }
     inspecting?.let { Inspect(it) { inspecting = null } }
     // What a tap opens: the video being worked on, else one that was paused.
@@ -436,14 +438,15 @@ private fun Status() {
                         Text("Tap to look inside", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     } else {
                         val title = when {
+                            stopped -> "You paused the queue"
                             waiting.any { it.urgent } -> "Starting…"
-                            waiting.isEmpty() && paused.isNotEmpty() -> "Paused. Tap to look inside."
-                            waiting.isNotEmpty() && Night.isNow(context) -> "It's compressing time"
-                            waiting.isNotEmpty() -> "Waiting until the phone is charging and left alone"
+                            waiting.isEmpty() && paused.isNotEmpty() -> "Paused by you. Tap to look inside."
+                            waiting.isNotEmpty() -> now.let { Night.why(context, false, false) }
                             else -> "Nothing is being compressed"
                         }
                         Text(title, style = MaterialTheme.typography.titleMedium)
-                        if (waiting.any { !it.urgent } && Night.isNow(context)) Text(Night.waiting(context), style = MaterialTheme.typography.bodyMedium)
+                        if (stopped) Button(onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); Scheduler.resume(context) }) { Text("Resume") }
+                        if (!stopped && waiting.any { !it.urgent } && Night.isNow(context)) Text(Night.waiting(context), style = MaterialTheme.typography.bodyMedium)
                         Settings(context).lastResult?.let { Text("Last: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
@@ -483,7 +486,7 @@ private fun History(title: @Composable () -> Unit, settings: () -> Unit) {
         HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, false, item.width, item.height)), hdr = true, close = { asking = null }) { spec ->
             check {
                 Store.get(context).save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode(), note = null))
-                Scheduler.startNow(context)
+                Scheduler.compressNow(context)
             }
         }
     }

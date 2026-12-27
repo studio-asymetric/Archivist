@@ -57,6 +57,14 @@ private enum class Section(val title: String, val empty: String) {
 }
 
 /** One line of the list: a heading, a video, a hint in an empty section, or the night's controls. */
+/** Follows the pause of the whole queue. */
+@Composable
+fun queuePaused(): Boolean {
+    val context = LocalContext.current
+    val version by Store.get(context).changes.collectAsState()
+    return remember(version) { Scheduler.paused(context) }
+}
+
 private sealed class Line(val key: Any) {
     class Head(val section: Section) : Line("head-${section.name}")
     class Video(val id: Long) : Line(id)
@@ -216,7 +224,14 @@ fun Queue(review: () -> Unit) {
     var moving by remember { mutableStateOf<List<Line>?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     // The one before still has to stop, which takes a moment. The next one is shown as chosen meanwhile.
-    val starting = if (queue.any { it.status == Status.ENCODING }) null else queue.firstOrNull { it.urgent && it.status == Status.PLANNED }?.id
+    val stopped = queuePaused()
+    // How far the half-done ones are.
+    val partly by produceState(emptyMap<Long, Int>(), queue) {
+        value = withContext(Dispatchers.IO) {
+            queue.mapNotNull { item -> Encoder.parts(context, item)?.takeIf { it.files.isNotEmpty() }?.let { item.id to it.files.size * 100 / it.total } }.toMap()
+        }
+    }
+    val starting = if (stopped || queue.any { it.status == Status.ENCODING }) null else queue.firstOrNull { it.urgent && it.status == Status.PLANNED }?.id
     val shown = moving ?: lines(queue, starting)
     val list = rememberLazyListState()
 
@@ -279,7 +294,8 @@ fun Queue(review: () -> Unit) {
                 val start = {
                     check {
                         arrange(context, next, tonight, now = id)
-                        Scheduler.resume(context, id)
+                        Scheduler.resume(context)
+                        Scheduler.resumeOne(context, id)
                     }
                 }
                 if (other == null) {
@@ -337,7 +353,7 @@ fun Queue(review: () -> Unit) {
         HowNow(listOf(Length(item.durationMs, item.width * item.height * item.fps, isHdr, item.width, item.height)), hdr = true, close = { asking = null }) { spec ->
             check {
                 store.save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode()))
-                Scheduler.startNow(context)
+                Scheduler.compressNow(context)
             }
         }
     }
@@ -369,6 +385,17 @@ fun Queue(review: () -> Unit) {
                         settings.lastResult?.let { Text("Last: $it", Modifier.padding(top = 8.dp)) }
                     }
                     // Part of the title's line of the list, so that dragging below counts as before.
+                    AnimatedVisibility(stopped) {
+                        Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), MaterialTheme.shapes.medium, MaterialTheme.colorScheme.secondaryContainer) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text("You paused the queue", style = MaterialTheme.typography.titleMedium)
+                                    Text("Nothing is compressed until you resume.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Button(onClick = { tick(HapticFeedbackConstants.CONFIRM); Scheduler.resume(context) }) { Text("Resume") }
+                            }
+                        }
+                    }
                     QualityTestRow()
                     if (unchecked.isNotEmpty()) ToCheck(unchecked, review)
                 }
@@ -393,7 +420,7 @@ fun Queue(review: () -> Unit) {
                     )
                     is Line.Night -> Column(Modifier.animateItem().padding(top = 8.dp)) {
                         val tonight = queue.filter { section(it) == Section.TONIGHT && it.status == Status.PLANNED }
-                        Text(if (Night.isNow(context)) Night.waiting(context) else "Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
+                        Text(if (stopped) "The queue is paused. Nothing starts until you resume." else if (Night.isNow(context)) Night.waiting(context) else "Starts from ${settings.plugInTime}, when the phone is charging and left alone.", style = MaterialTheme.typography.bodySmall)
                         plan?.let { p ->
                             val over = p.own.size - p.fits
                             val text = when {
@@ -414,6 +441,7 @@ fun Queue(review: () -> Unit) {
                         }
                         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
+                                Scheduler.resume(context)
                                 Scheduler.startNight(context)
                                 Notifications.cancelEvening(context)
                                 Toast.makeText(context, "Will start once charging and idle", Toast.LENGTH_LONG).show()
@@ -426,12 +454,14 @@ fun Queue(review: () -> Unit) {
                         val lifted = held == item.id
                         val active = running?.takeIf { it.id == item.id && item.status == Status.ENCODING }
                         val state = when {
-                            item.status == Status.PAUSED -> "Paused"
+                            item.status == Status.PAUSED -> "Paused by you"
+                            stopped -> "Queue paused"
                             active != null -> "Compressing" + (active.secondsLeft(now)?.let { ", ${duration(it)} left" } ?: "")
                             item.id == starting || item.status == Status.ENCODING -> "Starting…"
-                            item.urgent -> "Waiting"
-                            // Stands once below the list, for all of them.
-                            else -> null
+                            // Read with [now], so the reason follows the phone.
+                            else -> now.let { Night.why(context, item.urgent, running != null) }
+                        }.let { said ->
+                            partly[item.id]?.takeIf { active == null }?.let { "$it % done · $said" } ?: said
                         }
                         val place = if (lifted) {
                             Modifier.zIndex(1f).graphicsLayer { translationY = offset }.edgeToEdge()
@@ -487,18 +517,20 @@ fun Queue(review: () -> Unit) {
                                 ) {
                                     Icon(painterResource(R.drawable.ic_drag), "Drag to move", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                QueuePicture(item, active?.done)
+                                QueuePicture(item, active?.done, stopped)
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     // One being compressed says itself how long it still takes.
-                                    Facts(listOfNotNull(state, size(item.size)).joinToString(" · "), plan?.times?.get(item.id).takeIf { active == null })
+                                    // What it is doing or waiting for has a line of its own.
+                                    state?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    Facts(size(item.size), plan?.times?.get(item.id).takeIf { active == null })
                                     if (item.id == starting) LinearProgressIndicator(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(3.dp))
                                     // Only what is most often wanted here; the rest is behind the dots.
                                     if (!editing) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         fun press(run: () -> Unit): () -> Unit = { tick(HapticFeedbackConstants.CONFIRM); run() }
                                         when {
-                                            item.status == Status.ENCODING -> Action("Pause", press { Scheduler.pause(context) })
-                                            item.status == Status.PAUSED -> Action("Resume", press { Scheduler.resume(context, item.id) })
+                                            item.status == Status.ENCODING -> Action("Pause", press { Scheduler.pauseOne(context, item.id) })
+                                            item.status == Status.PAUSED -> Action("Resume", press { Scheduler.resumeOne(context, item.id) })
                                             !item.urgent -> Action("Compress now", press { asking = item })
                                         }
                                         if (item.urgent) Action("To tonight", press { Scheduler.finishTonight(context, item.id) })
@@ -516,14 +548,8 @@ fun Queue(review: () -> Unit) {
                                             val tonight = if (here == Section.TONIGHT) listOf(item.id) + others(Section.TONIGHT) else others(Section.TONIGHT)
                                             arrange(context, next, tonight)
                                         }).takeIf { here != Section.NOW },
-                                        // The one in progress pauses everything; a waiting one is only held back.
-                                        (if (paused) "Resume" else if (item.status == Status.ENCODING) "Pause compressing" else "Hold back") to {
-                                            when {
-                                                item.status == Status.ENCODING -> Scheduler.pause(context)
-                                                !paused -> store.save(item.copy(status = Status.PAUSED))
-                                                else -> Scheduler.resume(context, item.id)
-                                            }
-                                        },
+                                        (if (paused) "Resume" to { Scheduler.resumeOne(context, item.id) }
+                                        else "Pause this video" to { Scheduler.pauseOne(context, item.id) }),
                                         "Remove" to { takeOut(item) },
                                     ),
                                 )

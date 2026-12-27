@@ -95,6 +95,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 val over = { turnOver = true; stop() }
                 val work = launch {
                     while (true) {
+                        if (Scheduler.paused(context)) break
                         val queue = store.get(Status.ENCODING, Status.PLANNED).filter { !urgentOnly || it.urgent }
                         val item = queue.firstOrNull()
                         if (item == null) {
@@ -180,7 +181,7 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             if (!urgentOnly && store.get(Status.REVIEW).isNotEmpty()) Scheduler.morningReview(context)
         }
         // A new turn, for when the phone is left alone again. "Retry" would wait longer every time, up to hours.
-        if (pickedUp && Night.isNow(context) && store.get(Status.PLANNED).any { !it.urgent }) Notifications.night(context)
+        if (pickedUp && !Scheduler.paused(context) && Night.isNow(context) && store.get(Status.PLANNED).any { !it.urgent }) Notifications.night(context)
         if (pickedUp || turnOver && !urgentOnly) Scheduler.startNight(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
         else if (turnOver) Scheduler.startNow(context)
         return Result.success()
@@ -356,7 +357,11 @@ class NightWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             } catch (e: CancellationException) {
                 Report.add(context, "Compression stopped before the end")
                 // Still marked as encoding means Android stopped us, not the user.
-                store.byId(item.id)?.takeIf { it.status == Status.ENCODING }?.let { store.save(it.copy(status = Status.PLANNED)) }
+                store.byId(item.id)?.takeIf { it.status == Status.ENCODING }?.let {
+                    // Half done: it goes first when the work carries on.
+                    val first = store.get(Status.PLANNED).filter { other -> other.urgent == it.urgent }.minOfOrNull { other -> other.position }
+                    store.save(it.copy(status = Status.PLANNED, position = if (first != null && first <= it.position) first - 1 else it.position))
+                }
                 kotlin.coroutines.coroutineContext.ensureActive()
             } catch (e: Skip) {
                 Report.add(context, "Skipped: ${e.message}")

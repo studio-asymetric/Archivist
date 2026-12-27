@@ -155,7 +155,7 @@ fun Preview(
                     warning = null
                     check {
                         Store.get(context).save(item.copy(urgent = true, status = Status.PLANNED, spec = spec.encode(), note = null))
-                        Scheduler.startNow(context)
+                        Scheduler.compressNow(context)
                         close()
                     }
                 }) { Text("Compress") }
